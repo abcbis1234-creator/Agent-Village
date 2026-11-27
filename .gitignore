@@ -7,3 +7,12 @@ webnovels/
 .DS_Store
 Thumbs.db
 coverage/
+
+# Local media binaries (43 MB + 17 MB). Install them yourself or set
+# FFMPEG_PATH / FFPROBE_PATH; never commit them.
+/bin/ffmpeg
+/bin/ffprobe
+/bin/*.gz
+/ffmpeg
+/ffprobe
+/*.gz
