@@ -15,6 +15,7 @@
 - Add durable workspaces and versioned artifacts.
 - Add provider health/status and user-controlled approval policies.
 - Publish each accepted upgrade as a checkpoint; do not silently enable unattended automation.
+- Promote work from the [1,200-item improvement catalog](ideas/README.md), starting with the prioritized top-50 backlog.
 
 ## Done (recent checkpoints)
 - Observability: request IDs (`X-Request-Id`), structured JSON request logs, `GET /api/metrics` (requests, routes, capabilities, tokens, tools, media, approvals, uptime).
