@@ -7,3 +7,12 @@ webnovels/
 .DS_Store
 Thumbs.db
 coverage/
+
+# Local media binaries (installed per machine, never committed).
+/bin/ffmpeg
+/bin/ffprobe
+/bin/*.gz
+/ffmpeg
+/ffprobe
+/ffmpeg.gz
+/ffprobe.gz
