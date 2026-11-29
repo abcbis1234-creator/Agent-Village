@@ -32,6 +32,101 @@ An 8-role multi-agent orchestrator. Zero npm dependencies. Runs on Node 20+.
 
 `npm test` covers the new JSON, resilience, security, and Archivist behavior.
 
+## Living City scoreboard (Phase 0)
+
+An append-only, hash-chained ledger measures whether citizen generations improve on a
+baseline. Phase 0 (scoreboard + ledger) and Phase B (citizen/genome) are implemented.
+Phase C (the impasse protocol) is not part of this branch.
+
+### Layout
+
+| Path | Purpose |
+|---|---|
+| `lib/living-city/` | Canonical JSON, hashing, ledger, fitness, deterministic checks, embeddings, genome, artifact validation |
+| `scripts/living-city/citizen.mjs` | Phase B runner; writes only `runs/gen<N>/seed<S>/artifact.json` |
+| `scripts/living-city/score.mjs` | Recomputes checks and writes `run_started`, `decision`, `citation`, `fitness` |
+| `scripts/living-city/finalize.mjs` | Writes `run_ended` explicitly |
+| `scripts/living-city/verdict.mjs` | Writes `verdict` (PASS / FAIL / PAUSE) |
+| `scripts/living-city/verify-ledger.mjs` | Verifies hashes, chain, head anchor, schema, and writer provenance |
+| `living-city/queries.json` | Committed Phase B query set |
+| `living-city/ledger.jsonl` | Runtime ledger (git-ignored), the single source of truth |
+| `living-city/ledger.head` | Runtime anchor for the newest hash (git-ignored) |
+| `living-city/ratings/gen<N>.json` | Five human ratings per generation (git-ignored) |
+
+### Workflow
+
+    npm run lc:citizen  -- --gen 0 --seed 1
+    npm run lc:score    -- --gen 0 --seed 1 --seeds 1,2,3
+    npm run lc:finalize -- --gen 0 --seed 1
+    npm run lc:verify
+
+    # after scoring and finalizing three seeds of the candidate generation
+    npm run lc:verdict -- --gen 1 --baseline 0
+
+`--root <dir>` moves the whole runtime (ledger, runs, ratings). Use a separate root
+for the `--stateless` control so it never contaminates the treatment ledger:
+
+    npm run lc:citizen -- --gen 0 --seed 1 --root control --stateless
+
+### Ledger rules
+
+- Each event is `{ v: 1, id, type, at, writer, prevHash, hash, ...payload }`.
+- `hash = sha256(canonicalize(event without hash))`. `prevHash` chains every event.
+- `ledger.head` stores the newest hash outside the JSONL file; truncation is detected.
+- Canonicalization (sorted keys, finite numbers, plain objects only) is part of schema v1.
+  Changing it is a ledger version bump.
+- Single-writer invariant is enforced in code:
+
+| Writer | May append |
+|---|---|
+| `score` | `run_started`, `decision`, `citation`, `fitness` |
+| `finalize` | `run_ended` |
+| `verdict` | `verdict` |
+| `citizen` (Phase B) | nothing — artifacts only |
+
+- Rule 3: the last `fitness` event for each `(gen, seed)` is canonical.
+- Rule 4: `citation.gen` is the citing generation, not the cited generation.
+- `run_ended` is explicit; it is never inferred from timestamps or file presence.
+- `score` refuses to edit a scored artifact, add decisions to a scored seed, or re-score
+  a finalized/verdict generation. Create a new generation instead.
+
+### Fitness
+
+    fitness = 0.4 * deterministic
+            + 0.3 * downstream
+            + 0.2 * human
+            + 0.1 * novelty
+
+- **deterministic** — mean fraction of checks passed: 20–8000 characters, no refusal
+  prefix, no secret-shaped token, and the query's `expectedShape` (text, JSON, or a small
+  object/array schema). The scorer recomputes this; the artifact's self-report is only
+  kept for audit.
+- **downstream** — fraction of accepted decisions in generation N−1 cited by an accepted
+  decision in generation N via `cites`. Citations from failed decisions do not count.
+- **human** — exactly five stratified samples per generation, rated 1–5 and normalized
+  with `(rating - 1) / 4`. The five samples must cover every declared seed.
+- **novelty** — `1 - max cosine similarity` against the last 20 accepted outputs. An empty
+  history is maximally novel.
+- **PASS** iff `mean(gen N) - mean(gen 0) > 2 * pooled SD` using three seeds per
+  generation. After generation 5, no PASS in any generation produces **PAUSE**.
+
+### Phase B notes
+
+- The pinned embedding is `living-city-hash-v1`, a 256-dimension feature-hashing
+  vectorizer. It is deterministic, normalized, and needs no network or API key.
+- Citations are the top three prior accepted decisions with cosine similarity strictly
+  greater than `0.6`.
+- `--stateless` uses the same role and prompt template; only genome traits and drives are
+  zeroed. There is no separate control path or control marker in the prompt.
+- `testament` is pinned to `null` by default and rejects secret-shaped text.
+- The decision id is `g<gen>s<seed>-<queryId>-d1`; duplicate query ids are rejected.
+
+### Tests
+
+    npm test                 # all tests, including Living City
+    npm run verdict:ledger   # canonicalization, ledger, fitness, end-to-end pipeline
+    npm run verdict:citizen  # Phase B artifact and stateless-control acceptance
+
 ## API
 
 - `GET /api/health` — `{ ok: true }`
@@ -79,6 +174,8 @@ An 8-role multi-agent orchestrator. Zero npm dependencies. Runs on Node 20+.
 - `npm run eval` — golden routing suite
 - `npm run eval:security` — adversarial prompt-injection suite
 - `npm run ideas:check` — validate the upgrade catalog
+- `npm run lc:citizen` / `lc:score` / `lc:finalize` / `lc:verdict` / `lc:verify` — Living City pipeline
+- `npm run verdict:ledger` / `verdict:citizen` — Living City acceptance suites
 - `npm run verify` — lint + tests + catalog + both evals
 
 ## Upgrade backlog

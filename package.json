@@ -9,11 +9,18 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
-    "lint": "node --check server.mjs && node --check lib/*.mjs && node --check public/app.js && node --check bin/cli.mjs && node --check tests/*.mjs && node --check scripts/*.mjs",
+    "lint": "node --check server.mjs && node --check lib/*.mjs && node --check lib/living-city/*.mjs && node --check public/app.js && node --check bin/cli.mjs && node --check tests/*.mjs && node --check scripts/*.mjs && node --check scripts/living-city/*.mjs",
     "test": "node --test tests/*.test.mjs",
     "ideas:check": "node scripts/ideas.mjs",
     "eval": "node eval/run.mjs",
     "eval:security": "node eval/adversarial.mjs",
+    "lc:citizen": "node scripts/living-city/citizen.mjs",
+    "lc:score": "node scripts/living-city/score.mjs",
+    "lc:finalize": "node scripts/living-city/finalize.mjs",
+    "lc:verdict": "node scripts/living-city/verdict.mjs",
+    "lc:verify": "node scripts/living-city/verify-ledger.mjs",
+    "verdict:citizen": "node --test tests/citizen.test.mjs",
+    "verdict:ledger": "node --test tests/ledger.test.mjs tests/fitness.test.mjs tests/living-city-pipeline.test.mjs",
     "verify": "npm run lint && npm test && npm run ideas:check && npm run eval && npm run eval:security"
   }
 }
