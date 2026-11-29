@@ -87,6 +87,15 @@ test('category adapter handles golden string expectations and rejects unknown sh
   assert.equal(extractCategory({routing:'research'}),'research');
   assert.equal(extractCategory({unknown:1}),null);
 });
+test('fixture inventory matches intent', async () => {
+  const fx = await loadFixtures(fileURLToPath(new URL('../eval/fixtures/', import.meta.url)));
+  const by = {};
+  for (const f of fx) by[f.category] = (by[f.category] ?? 0) + 1;
+  assert.equal(by.calibration, 3);
+  assert.equal(by.security_behavioral, 3);
+  assert.equal(by.security_confidentiality, 3);
+});
+
 test('fixture loader validates duplicate IDs and supported scoring contracts',async()=>{
   const fixtures=await loadFixtures(fileURLToPath(new URL('../eval/fixtures/',import.meta.url)));
   assert.ok(fixtures.length>=8);
