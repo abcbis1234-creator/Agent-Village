@@ -738,8 +738,10 @@ async function handleVideo(req, res, url, ctx, user) {
   if (seg[0] === 'plan' && method === 'POST') {
     const body = await readJson(req);
     if (typeof body.message !== 'string' || !body.message.trim()) return sendError(res, 422, 'message required');
-    const plan = pipeline.fallbackPlan({ message: body.message, durationMs: body.durationMs ?? 15000 });
-    sendJson(res, 200, { plan, checklist: pipeline.renderChecklist(), ffmpeg: await render.ffmpegAvailable() });
+    const trendReferences = Array.isArray(body.trendReferences) ? body.trendReferences : [];
+    const plan = pipeline.fallbackPlan({ message: body.message, durationMs: body.durationMs ?? 15000, styleBrief: body.styleBrief });
+    const plannerPrompt = pipeline.buildVideoPlanPrompt({ message: body.message, durationMs: body.durationMs ?? 15000, platform: plan.platform, styleBrief: body.styleBrief, trendReferences });
+    sendJson(res, 200, { plan, plannerPrompt, checklist: pipeline.renderChecklist(), ffmpeg: await render.ffmpegAvailable() });
     return;
   }
   if (seg[0] === 'projects') {
@@ -761,6 +763,22 @@ async function handleVideo(req, res, url, ctx, user) {
       try { sources.assertLicensedUrl(body.src); } catch (e) { return sendError(res, 422, e.message); }
       const asset = await projects.addAssetToProject(ctx.store, project, body);
       return sendJson(res, 201, asset);
+    }
+    if (seg.length === 3 && seg[2] === 'edit-pack' && method === 'POST') {
+      const body = await readJson(req);
+      const project = projects.getProject(ctx.store, seg[1], user);
+      if (!project) return sendError(res, 404, 'project not found');
+      if (typeof body.attribution !== 'string' || !body.attribution.trim()) return sendError(res, 422, 'attribution required for edit packs');
+      let info;
+      try { info = sources.assertEditPackUrl(body.src); } catch (e) { return sendError(res, 422, e.message); }
+      if (info.attribution === 'required' && body.attribution.trim().length < 4) return sendError(res, 422, 'attribution must be substantive for this source');
+      try {
+        const asset = await projects.addAssetToProject(ctx.store, project, { kind: body.kind ?? 'video', src: body.src, license: `edit-pack (${info.source})`, attribution: body.attribution.trim(), durationMs: body.durationMs });
+        asset.editPackSource = info.source;
+        asset.attributionRequirement = info.attribution;
+        await projects.saveProject(ctx.store, project);
+        return sendJson(res, 201, asset);
+      } catch (e) { return sendError(res, 422, e.message); }
     }
     if (seg.length === 3 && seg[2] === 'clips' && method === 'POST') {
       const body = await readJson(req);

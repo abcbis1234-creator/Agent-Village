@@ -6,9 +6,9 @@ import { join } from 'node:path';
 
 import { resolveQuality, assertQualityFloor, listQualityPresets } from '../lib/video/quality.mjs';
 import { createTimeline, addAsset, addClip, validateTimeline, timelineDuration, defaultTracks } from '../lib/video/timeline.mjs';
-import { assertLicensedUrl, assertWatermarkConsent, watermarkFilter, isWatermarkStripEnabled, sourcingPolicy } from '../lib/video/sources.mjs';
+import { assertLicensedUrl, assertWatermarkConsent, watermarkFilter, isWatermarkStripEnabled, sourcingPolicy, assertEditPackUrl, EDIT_PACK_HOSTS } from '../lib/video/sources.mjs';
 import { buildFfmpegArgs } from '../lib/video/render.mjs';
-import { fallbackPlan, normalizePlan, planToTimelineOps, detectVideoIntent, renderChecklist } from '../lib/video/pipeline.mjs';
+import { fallbackPlan, normalizePlan, planToTimelineOps, detectVideoIntent, renderChecklist, buildVideoPlanPrompt } from '../lib/video/pipeline.mjs';
 import { createProject, getProject, addAssetToProject, addClipToProject, listProjects, projectSummary } from '../lib/video/projects.mjs';
 import { Store } from '../lib/store.mjs';
 
@@ -130,4 +130,32 @@ test('sourcing policy exposes both paths', () => {
   assert.ok(p.licensed.hosts.includes('videos.pexels.com'));
   assert.equal(p.watermarkStrip.requiresConsent, true);
   assert.equal(p.watermarkStrip.risk, 'high');
+});
+
+
+test('edit-pack sources are allowlisted with attribution requirements', () => {
+  const info = assertEditPackUrl('https://www.mixkit.co/videos/1.mp4');
+  assert.equal(info.source, 'edit-pack');
+  assert.equal(info.attribution, 'appreciated');
+  const info2 = assertEditPackUrl('https://www.videvo.net/video/x/123/');
+  assert.equal(info2.attribution, 'required');
+  const info3 = assertEditPackUrl('https://videos.pexels.com/v.mp4');
+  assert.equal(info3.source, 'licensed');
+  assert.throws(() => assertEditPackUrl('https://evil.example/x.mp4'), /not an edit-pack/);
+  assert.throws(() => assertEditPackUrl('file:///etc/passwd'), /http\(s\)/);
+  assert.ok(EDIT_PACK_HOSTS.length > 0);
+  const p = sourcingPolicy();
+  assert.equal(p.editPacks.requiresAttribution, true);
+  assert.ok(p.editPacks.hosts.includes('www.mixkit.co'));
+});
+
+test('fallbackPlan and buildVideoPlanPrompt honor styleBrief', () => {
+  const plan = fallbackPlan({ message: 'neon city night', durationMs: 9000, styleBrief: 'phonk aggressive fast cuts' });
+  assert.equal(plan.musicMood, 'phonk, aggressive, high energy');
+  const prompt = buildVideoPlanPrompt({ message: 'neon city night', durationMs: 9000, styleBrief: 'phonk aggressive', trendReferences: [{ title: 'r', url: 'https://x', note: 'fast' }] });
+  assert.match(prompt.system, /STYLE BRIEF/);
+  assert.match(prompt.user, /TREND REFERENCES/);
+  // no styleBrief -> default mood
+  const plan2 = fallbackPlan({ message: 'calm morning', durationMs: 6000 });
+  assert.equal(plan2.musicMood, 'driving, modern, high energy');
 });
