@@ -13,6 +13,10 @@ import { buildStoryboard, buildStoryboardPrompt, normalizeStoryboard, ARCS } fro
 import { buildCaptionSpec, CAPTION_PRESETS } from '../lib/video/captions.mjs';
 import { buildMetadata } from '../lib/video/metadata.mjs';
 import { buildBrandKit } from '../lib/video/brand.mjs';
+import { createReferenceSheet, bindConsistency, consistencyPrompt } from '../lib/video/consistency.mjs';
+import { critiqueStoryboard, critiqueCaptions, suggestFixes } from '../lib/video/critic.mjs';
+import { buildMusicBed } from '../lib/video/music.mjs';
+import { runDirector } from '../lib/video/director.mjs';
 import { listCameraMoves, cameraMove, movesByFeeling } from '../lib/video/camera.mjs';
 import { createProject, getProject, addAssetToProject, addClipToProject, listProjects, projectSummary } from '../lib/video/projects.mjs';
 import { Store } from '../lib/store.mjs';
@@ -215,4 +219,44 @@ test('metadata and brand kit build per-platform specs', () => {
   assert.ok(b.logo);
   assert.equal(b.handle.text, '@creator');
   assert.ok(b.endCard);
+});
+
+
+test('consistency reference sheets bind to storyboards', () => {
+  const sheet = createReferenceSheet({ characters: [{ name: 'Hero', description: 'tall' }], locations: [{ name: 'City', description: 'neon' }], style: 'cinematic' });
+  assert.equal(sheet.characters.length, 1);
+  const sb = buildStoryboard({ brief: 'neon city', durationMs: 9000 });
+  bindConsistency(sb, sheet);
+  assert.ok(sb.shots[0].consistency.characters.includes('char-1'));
+  assert.match(consistencyPrompt(sheet), /CHARACTER char-1/);
+});
+
+test('critic scores storyboards and suggests fixes', () => {
+  const sb = buildStoryboard({ brief: 'fast tiktok viral neon', durationMs: 9000 });
+  const c = critiqueStoryboard(sb);
+  assert.ok(c.score >= 0 && c.score <= 100);
+  assert.ok(Array.isArray(c.issues));
+  const fixes = suggestFixes(c);
+  assert.ok(Array.isArray(fixes));
+  const cc = critiqueCaptions({ cues: [{ index: 0, words: [{ word: 'a' }], startMs: 0, endMs: 500 }] });
+  assert.ok(cc.score >= 70);
+});
+
+test('music bed builds ducking spec', () => {
+  const m = buildMusicBed({ mood: 'phonk, aggressive, high energy', durationMs: 10000, voiceMs: 6000 });
+  assert.equal(m.bpm, 140);
+  assert.equal(m.ducking.enabled, true);
+  assert.ok(m.filter.length > 0);
+});
+
+test('autonomous director runs closed loop', () => {
+  const pkg = runDirector({ brief: 'fast tiktok neon city chase', durationMs: 9000, platform: 'tiktok', captions: { words: [{ word: 'go', startMs: 0, endMs: 300 }], preset: 'tiktok', platform: 'tiktok' }, brand: { handle: 'me' } });
+  assert.ok(pkg.directorReport.score >= 0);
+  assert.ok(pkg.storyboard.shots.length >= 5);
+  assert.ok(pkg.music);
+  assert.ok(pkg.metadata);
+  assert.ok(pkg.brandKit.handle.text === '@me');
+  assert.ok(pkg.captions);
+  assert.ok(pkg.history.length >= 1);
+  assert.ok(pkg.referenceSheet.characters.length === 0 || Array.isArray(pkg.referenceSheet.characters));
 });

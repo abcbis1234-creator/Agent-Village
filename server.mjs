@@ -805,6 +805,22 @@ async function handleVideo(req, res, url, ctx, user) {
     const { buildBrandKit } = await import('./lib/video/brand.mjs');
     return sendJson(res, 200, buildBrandKit({ logoUrl: body.logoUrl, handle: body.handle, endCardText: body.endCardText, outroDurationMs: body.outroDurationMs, position: body.position }));
   }
+  if (seg[0] === 'director' && method === 'POST') {
+    const body = await readJson(req);
+    if (typeof body.brief !== 'string' || !body.brief.trim()) return sendError(res, 422, 'brief required');
+    const director = await import('./lib/video/director.mjs');
+    const pkg = director.runDirector({
+      brief: body.brief,
+      durationMs: body.durationMs ?? 15000,
+      platform: body.platform ?? 'tiktok',
+      arc: body.arc,
+      referenceSheet: body.referenceSheet,
+      captions: body.captions,
+      musicMood: body.musicMood,
+      brand: body.brand,
+    });
+    return sendJson(res, 200, pkg);
+  }
   if (seg[0] === 'projects') {
     if (seg.length === 1 && method === 'GET') return sendJson(res, 200, { projects: projects.listProjects(ctx.store, user) });
     if (seg.length === 1 && method === 'POST') {
