@@ -1,6 +1,6 @@
 # Agent Village
 
-An 8-role multi-agent orchestrator. Zero npm dependencies. Runs on Node 20+.
+A multi-agent orchestrator — 8 LLM roles plus a deterministic Security Reviewer. Zero npm dependencies. Runs on Node 20+.
 
 ## Quick start
 
@@ -9,7 +9,7 @@ An 8-role multi-agent orchestrator. Zero npm dependencies. Runs on Node 20+.
     npm start        # http://127.0.0.1:3000
     node bin/cli.mjs # CLI REPL
 
-## The 8 roles
+## Roles
 
 | Layer | Role | Does |
 |---|---|---|
@@ -60,6 +60,19 @@ Recent work informed by public ChatGPT, Claude, Gemini, and DeepSeek patterns:
 - **Conversation forking** for branching a thread without losing the original.
 
 See [`COMPETITIVE_RESEARCH.md`](COMPETITIVE_RESEARCH.md) for sources, findings, and the remaining backlog.
+
+## Harness evolution (GEPA)
+
+`lib/evolution/` implements review-gated harness evolution in the GEPA style: read failing traces, diagnose the failure class, propose a prompt patch, A/B it against the frozen eval on held-out fixtures, and require a human before activation.
+
+- `POST /api/city/evolve` — run one evolution pass (`{ provider?, limit? }`). Returns `pending_review` only if the benchmark gate passes (`delta > 2× variance` and `delta >= 0.02`); otherwise `gate_failed` and the patch is auto-rejected.
+- `GET /api/city/evolve` — patch inventory (active / pending / rejected / superseded / rolled_back).
+- `POST /api/city/evolve/:id/review` — `{ decision: "approve" | "reject", note? }`. Approval activates the patch and supersedes older active patches for that role.
+- `POST /api/city/evolve/:id/rollback` — deactivate an active patch.
+
+Guardrails: patches may only target `planner`, `scout`, `reviewer`, or `critic`; the security reviewer, builder, and tool registration are structurally excluded (enforced on write **and** on read). Patch text is rejected if it mentions security, approvals, capability tokens, sandboxes, or disabling rules, and the orchestrator only reads overrides for allowed roles. Patches live in `data/harness-patches.json` (override with `VILLAGE_HARNESS_FILE`), never in the production pipeline or the security layer.
+
+With the `mock` provider the gate correctly reports `delta: 0` and rejects — no free passes. Real prompt deltas require a real provider.
 
 ## Improvement catalog
 
