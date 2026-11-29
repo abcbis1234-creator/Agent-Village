@@ -9,6 +9,11 @@ import { createTimeline, addAsset, addClip, validateTimeline, timelineDuration, 
 import { assertLicensedUrl, assertWatermarkConsent, watermarkFilter, isWatermarkStripEnabled, sourcingPolicy, assertEditPackUrl, EDIT_PACK_HOSTS } from '../lib/video/sources.mjs';
 import { buildFfmpegArgs } from '../lib/video/render.mjs';
 import { fallbackPlan, normalizePlan, planToTimelineOps, detectVideoIntent, renderChecklist, buildVideoPlanPrompt } from '../lib/video/pipeline.mjs';
+import { buildStoryboard, buildStoryboardPrompt, normalizeStoryboard, ARCS } from '../lib/video/storyboard.mjs';
+import { buildCaptionSpec, CAPTION_PRESETS } from '../lib/video/captions.mjs';
+import { buildMetadata } from '../lib/video/metadata.mjs';
+import { buildBrandKit } from '../lib/video/brand.mjs';
+import { listCameraMoves, cameraMove, movesByFeeling } from '../lib/video/camera.mjs';
 import { createProject, getProject, addAssetToProject, addClipToProject, listProjects, projectSummary } from '../lib/video/projects.mjs';
 import { Store } from '../lib/store.mjs';
 
@@ -158,4 +163,56 @@ test('fallbackPlan and buildVideoPlanPrompt honor styleBrief', () => {
   // no styleBrief -> default mood
   const plan2 = fallbackPlan({ message: 'calm morning', durationMs: 6000 });
   assert.equal(plan2.musicMood, 'driving, modern, high energy');
+});
+
+
+test('cinematic camera grammar exposes named moves', () => {
+  const moves = listCameraMoves();
+  assert.ok(moves.length >= 25);
+  const m = cameraMove('push-in');
+  assert.equal(m.id, 'push-in');
+  assert.ok(m.prompt.length > 0);
+  const byFeeling = movesByFeeling('tension');
+  assert.ok(byFeeling.some((x) => x.id === 'push-in'));
+  assert.equal(cameraMove('nope'), null);
+});
+
+test('storyboard builds arc-based multi-shot plans', () => {
+  const sb = buildStoryboard({ brief: 'fast tiktok viral neon city', durationMs: 12000, platform: 'tiktok' });
+  assert.ok(sb.shots.length >= 5);
+  assert.equal(sb.arc, 'hype');
+  assert.equal(sb.aspect, '9:16');
+  const total = sb.shots.reduce((n, sh) => n + sh.durationMs, 0);
+  assert.equal(total, 12000);
+  assert.ok(sb.shots[0].cameraPrompt.length > 0);
+  const prompt = buildStoryboardPrompt({ brief: 'neon city', durationMs: 9000 });
+  assert.match(prompt.system, /Cinematic Director/);
+  assert.ok(Object.keys(ARCS).length >= 5);
+  const norm = normalizeStoryboard(null, sb);
+  assert.equal(norm.shots.length, sb.shots.length);
+});
+
+test('caption spec groups words into cues with safe zones', () => {
+  const words = [
+    { word: 'hello', startMs: 0, endMs: 300 },
+    { word: 'world', startMs: 300, endMs: 600 },
+    { word: 'test', startMs: 600, endMs: 900 },
+  ];
+  const spec = buildCaptionSpec({ words, preset: 'tiktok', platform: 'tiktok', maxWordsPerCue: 2 });
+  assert.equal(spec.cues.length, 2);
+  assert.equal(spec.cues[0].text, 'hello world');
+  assert.equal(spec.style.animation, 'word-burst');
+  assert.ok(spec.safeZone.bottom > 0);
+  assert.ok(Object.keys(CAPTION_PRESETS).length >= 4);
+});
+
+test('metadata and brand kit build per-platform specs', () => {
+  const m = buildMetadata({ title: 'Neon Night', topic: 'city lights', platform: 'tiktok', tags: ['neon', 'city'] });
+  assert.equal(m.platform, 'tiktok');
+  assert.ok(m.hashtags.includes('#neon'));
+  assert.ok(m.title.length <= 150);
+  const b = buildBrandKit({ logoUrl: 'https://x/logo.png', handle: 'creator', endCardText: 'Follow for more' });
+  assert.ok(b.logo);
+  assert.equal(b.handle.text, '@creator');
+  assert.ok(b.endCard);
 });

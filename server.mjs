@@ -23,6 +23,7 @@ import { route as routeModel, listAvailableModels } from './lib/routing/free-fir
 import { agentCard } from './lib/protocol/agent-card.mjs';
 import { toAgUiEvents, runStarted, runFinished, runError, sseFrame } from './lib/protocol/ag-ui.mjs';
 import { listTools } from './lib/tools.mjs';
+import { runEvolution, loadHarness, harnessSummary, reviewPatch, rollbackPatch } from './lib/evolution/gepa.mjs';
 
 const VIDEO_ENABLED = process.env.VILLAGE_VIDEO === '1' || process.env.VILLAGE_VIDEO === 'true';
 
@@ -482,6 +483,36 @@ async function route(req, res, url, ctx) {
     return true;
   }
 
+  /* --- city evolution: GEPA harness patches (review-gated) --- */
+  if (parts.length >= 3 && parts[1] === 'city' && parts[2] === 'evolve') {
+    if (parts.length === 3 && method === 'GET') {
+      sendJson(res, 200, harnessSummary(await loadHarness()));
+      return true;
+    }
+    if (parts.length === 3 && method === 'POST') {
+      const body = await readJson(req);
+      const result = await runEvolution({ store: ctx.store, provider: body.provider ?? defaultProvider(), limit: body.limit ?? 20 });
+      sendJson(res, result.status === 'pending_review' ? 202 : 200, result);
+      return true;
+    }
+    if (parts.length === 5 && parts[4] === 'review' && method === 'POST') {
+      const body = await readJson(req);
+      try {
+        const patch = await reviewPatch(parts[3], { decision: body.decision, reviewer: body.reviewer ?? user, note: body.note ?? '' });
+        sendJson(res, 200, patch);
+      } catch (e) { sendJson(res, 409, { error: e.message }); }
+      return true;
+    }
+    if (parts.length === 5 && parts[4] === 'rollback' && method === 'POST') {
+      const body = await readJson(req);
+      try {
+        const patch = await rollbackPatch(parts[3], { reviewer: body.reviewer ?? user, note: body.note ?? '' });
+        sendJson(res, 200, patch);
+      } catch (e) { sendJson(res, 409, { error: e.message }); }
+      return true;
+    }
+  }
+
   if (parts.length === 2 && parts[1] === 'knowledge') {
     if (method === 'GET') {
       const q = url.searchParams.get('q') ?? '';
@@ -743,6 +774,36 @@ async function handleVideo(req, res, url, ctx, user) {
     const plannerPrompt = pipeline.buildVideoPlanPrompt({ message: body.message, durationMs: body.durationMs ?? 15000, platform: plan.platform, styleBrief: body.styleBrief, trendReferences });
     sendJson(res, 200, { plan, plannerPrompt, checklist: pipeline.renderChecklist(), ffmpeg: await render.ffmpegAvailable() });
     return;
+  }
+  if (seg[0] === 'storyboard' && method === 'POST') {
+    const body = await readJson(req);
+    if (typeof body.brief !== 'string' || !body.brief.trim()) return sendError(res, 422, 'brief required');
+    const storyboard = await import('./lib/video/storyboard.mjs');
+    const sb = storyboard.buildStoryboard({ brief: body.brief, arc: body.arc, durationMs: body.durationMs ?? 15000, platform: body.platform ?? 'tiktok' });
+    const plannerPrompt = storyboard.buildStoryboardPrompt({ brief: body.brief, arc: sb.arc, durationMs: body.durationMs ?? 15000, platform: body.platform ?? 'tiktok', trendReferences: Array.isArray(body.trendReferences) ? body.trendReferences : [] });
+    return sendJson(res, 200, { storyboard: sb, plannerPrompt });
+  }
+  if (seg[0] === 'camera-moves' && method === 'GET') {
+    const { movesByFeeling, listCameraMoves } = await import('./lib/video/camera.mjs');
+    const feeling = url.searchParams.get('feeling');
+    const moves = feeling ? movesByFeeling(feeling) : listCameraMoves();
+    return sendJson(res, 200, { count: moves.length, moves });
+  }
+  if (seg[0] === 'captions' && method === 'POST') {
+    const body = await readJson(req);
+    const { buildCaptionSpec } = await import('./lib/video/captions.mjs');
+    const spec = buildCaptionSpec({ words: Array.isArray(body.words) ? body.words : [], preset: body.preset ?? 'tiktok', platform: body.platform ?? 'tiktok', maxWordsPerCue: body.maxWordsPerCue ?? 3 });
+    return sendJson(res, 200, { spec });
+  }
+  if (seg[0] === 'metadata' && method === 'POST') {
+    const body = await readJson(req);
+    const { buildMetadata } = await import('./lib/video/metadata.mjs');
+    return sendJson(res, 200, buildMetadata({ title: body.title, topic: body.topic, platform: body.platform ?? 'tiktok', tags: Array.isArray(body.tags) ? body.tags : [] }));
+  }
+  if (seg[0] === 'brand-kit' && method === 'POST') {
+    const body = await readJson(req);
+    const { buildBrandKit } = await import('./lib/video/brand.mjs');
+    return sendJson(res, 200, buildBrandKit({ logoUrl: body.logoUrl, handle: body.handle, endCardText: body.endCardText, outroDurationMs: body.outroDurationMs, position: body.position }));
   }
   if (seg[0] === 'projects') {
     if (seg.length === 1 && method === 'GET') return sendJson(res, 200, { projects: projects.listProjects(ctx.store, user) });
