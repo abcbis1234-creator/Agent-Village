@@ -821,6 +821,19 @@ async function handleVideo(req, res, url, ctx, user) {
     });
     return sendJson(res, 200, pkg);
   }
+  if (seg[0] === 'effects' && method === 'GET') {
+    const { listEffects } = await import('./lib/video/effects.mjs');
+    return sendJson(res, 200, { effects: listEffects() });
+  }
+  if (seg[0] === 'export-presets' && method === 'GET') {
+    const { listExportPresets } = await import('./lib/video/export.mjs');
+    return sendJson(res, 200, { presets: listExportPresets() });
+  }
+  if (seg[0] === 'audio-mix' && method === 'POST') {
+    const body = await readJson(req);
+    const { buildAudioMix } = await import('./lib/video/audio.mjs');
+    return sendJson(res, 200, buildAudioMix({ tracks: Array.isArray(body.tracks) ? body.tracks : [], ducking: body.ducking ?? null, masterVolume: body.masterVolume ?? 1.0 }));
+  }
   if (seg[0] === 'projects') {
     if (seg.length === 1 && method === 'GET') return sendJson(res, 200, { projects: projects.listProjects(ctx.store, user) });
     if (seg.length === 1 && method === 'POST') {

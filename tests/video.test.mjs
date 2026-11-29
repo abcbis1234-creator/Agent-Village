@@ -17,6 +17,10 @@ import { createReferenceSheet, bindConsistency, consistencyPrompt } from '../lib
 import { critiqueStoryboard, critiqueCaptions, suggestFixes } from '../lib/video/critic.mjs';
 import { buildMusicBed } from '../lib/video/music.mjs';
 import { runDirector } from '../lib/video/director.mjs';
+import { interpolateKeyframes, buildKeyframeFilter, EASINGS } from '../lib/video/keyframes.mjs';
+import { listEffects, buildEffectChain, effectFilter } from '../lib/video/effects.mjs';
+import { buildAudioMix, audioMixFilter } from '../lib/video/audio.mjs';
+import { resolveExport, listExportPresets } from '../lib/video/export.mjs';
 import { listCameraMoves, cameraMove, movesByFeeling } from '../lib/video/camera.mjs';
 import { createProject, getProject, addAssetToProject, addClipToProject, listProjects, projectSummary } from '../lib/video/projects.mjs';
 import { Store } from '../lib/store.mjs';
@@ -259,4 +263,31 @@ test('autonomous director runs closed loop', () => {
   assert.ok(pkg.captions);
   assert.ok(pkg.history.length >= 1);
   assert.ok(pkg.referenceSheet.characters.length === 0 || Array.isArray(pkg.referenceSheet.characters));
+});
+
+
+test('keyframes interpolate with easing', () => {
+  const kfs = [{ timeMs: 0, scale: 1, easing: 'linear' }, { timeMs: 1000, scale: 2, easing: 'linear' }];
+  assert.equal(interpolateKeyframes(kfs, 'scale', 0), 1);
+  assert.equal(interpolateKeyframes(kfs, 'scale', 1000), 2);
+  assert.equal(interpolateKeyframes(kfs, 'scale', 500), 1.5);
+  assert.ok(Object.keys(EASINGS).length >= 6);
+  const f = buildKeyframeFilter(kfs, { width: 1920, height: 1080, fps: 60, durationMs: 1000 });
+  assert.ok(f && f.includes('zoompan'));
+});
+
+test('effects and export presets', () => {
+  assert.ok(listEffects().length >= 10);
+  assert.ok(buildEffectChain(['vignette', 'film-grain']).includes('vignette'));
+  assert.equal(effectFilter('nope'), null);
+  const p = resolveExport('tiktok');
+  assert.equal(p.width, 1080);
+  assert.equal(p.height, 1920);
+  assert.ok(listExportPresets().length >= 5);
+});
+
+test('audio mix applies volume and mute', () => {
+  const mix = buildAudioMix({ tracks: [{ id: 'a', volume: 0.5 }, { id: 'b', mute: true }], masterVolume: 1.0 });
+  assert.equal(mix.tracks[1].volume, 0);
+  assert.ok(audioMixFilter(mix).includes('volume='));
 });
