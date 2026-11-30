@@ -16,3 +16,6 @@ coverage/
 /ffprobe
 /ffmpeg.gz
 /ffprobe.gz
+
+# Director teaser renders (runtime, never committed).
+/media/teasers/

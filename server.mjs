@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,7 @@ import { Town } from './lib/town.mjs';
 import { loadSkills, publicSkill } from './lib/skills.mjs';
 import { redact, redactError } from './lib/redact.mjs';
 import { planProject, exportProject, buildExports, FORMATS, PLATFORMS, ASPECTS, TONE_NAMES, PACE_NAMES, FPS_VALUES } from './lib/director.mjs';
+import { TEASER_DIR, isTeaserFilename, renderTeaser } from './lib/director-teaser.mjs';
 import { route as routeModel, listAvailableModels } from './lib/routing/free-first.mjs';
 import { classifyFailure } from './lib/failures.mjs';
 import { agentCard } from './lib/protocol/agent-card.mjs';
@@ -191,6 +193,64 @@ async function serveStatic(req, res, pathname) {
   send(res, 200, data, { 'Content-Type': type }, head);
 }
 
+// Byte ranges keep <video> seeking responsive without adding a streaming
+// dependency. Invalid ranges get 416 as required by RFC 9110.
+function parseByteRange(header, size) {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(header).trim());
+  if (!match) return 'invalid';
+  let start = match[1] === '' ? null : Number(match[1]);
+  let end = match[2] === '' ? null : Number(match[2]);
+  if (start === null && end === null) return 'invalid';
+  if (start === null) {
+    start = Math.max(0, size - end);
+    end = size - 1;
+  } else if (end === null || end >= size) {
+    end = size - 1;
+  }
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || start >= size) return 'invalid';
+  return { start, end };
+}
+
+async function serveTeaser(req, res, name, head) {
+  if (!isTeaserFilename(name)) return sendError(res, 404, 'teaser not found', undefined, head);
+  const filePath = resolve(join(TEASER_DIR, name));
+  if (!filePath.startsWith(TEASER_DIR + sep)) return sendError(res, 404, 'teaser not found', undefined, head);
+  let info;
+  try { info = await stat(filePath); } catch { info = null; }
+  if (!info || !info.isFile() || info.size === 0) return sendError(res, 404, 'teaser not found', undefined, head);
+
+  const size = info.size;
+  const headers = {
+    'Content-Type': 'video/mp4',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'private, max-age=3600',
+  };
+  const range = parseByteRange(req.headers.range, size);
+  if (range === 'invalid') {
+    res.writeHead(416, { ...SECURITY_HEADERS, ...headers, 'Content-Range': `bytes */${size}` });
+    res.end();
+    return true;
+  }
+  const start = range ? range.start : 0;
+  const end = range ? range.end : size - 1;
+  res.writeHead(range ? 206 : 200, {
+    ...SECURITY_HEADERS,
+    ...headers,
+    'Content-Length': end - start + 1,
+    ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
+  });
+  if (head) {
+    res.end();
+    return true;
+  }
+  // Stream from disk so a long teaser never sits fully in memory.
+  const stream = createReadStream(filePath, { start, end });
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+  return true;
+}
+
 export function createApp({ store, metrics } = {}) {
   const _store = store ?? new Store(DATA_FILE);
   const _metrics = metrics ?? createMetrics();
@@ -333,6 +393,29 @@ async function route(req, res, url, ctx) {
       if (status >= 500) console.error('[director]', redactError(e));
       sendError(res, status, status >= 500 ? 'failed to export the plan' : e.message);
     }
+    return true;
+  }
+  // Render the plan as a silent palette-card MP4. This is optional: when
+  // ffmpeg is not installed the endpoint reports 503 and the page still works.
+  if (parts.length === 3 && parts[1] === 'director' && parts[2] === 'teaser' && method === 'POST') {
+    const body = await readJson(req, 512 * 1024);
+    try {
+      const teaser = await renderTeaser(body.plan);
+      sendJson(res, 200, { ok: true, ...teaser });
+    } catch (e) {
+      const status = Number.isInteger(e?.status) ? e.status : 500;
+      if (status >= 500) console.error('[director]', redactError(e));
+      sendError(
+        res,
+        status,
+        status >= 500 && status !== 503 ? 'failed to render the teaser' : e.message,
+        status === 503 ? 'install ffmpeg or set FFMPEG_PATH, then retry' : undefined,
+      );
+    }
+    return true;
+  }
+  if (parts.length === 4 && parts[1] === 'director' && parts[2] === 'teaser' && (method === 'GET' || method === 'HEAD')) {
+    await serveTeaser(req, res, parts[3], method === 'HEAD');
     return true;
   }
   // Risk-aware model routing (#40): pick a cost/complexity tier for a task.
