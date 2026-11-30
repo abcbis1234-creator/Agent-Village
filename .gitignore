@@ -7,3 +7,10 @@ webnovels/
 .DS_Store
 Thumbs.db
 coverage/
+
+# Living City runtime (the query set and code are committed)
+living-city/ledger.jsonl
+living-city/ledger.jsonl.lock
+living-city/ledger.head
+living-city/runs/
+living-city/ratings/
