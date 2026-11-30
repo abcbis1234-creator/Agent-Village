@@ -145,6 +145,25 @@
           <p id="edit-note" class="edit-note" hidden>Edits are local until you download an export. Downloads use the current plan.</p>
         </section>
 
+        <section class="panel teaser-panel" aria-label="Teaser">
+          <div class="panel-head">
+            <div>
+              <h3>Teaser</h3>
+              <p class="panel-sub">Render the plan as a silent palette-card MP4 with burned-in captions. No footage required.</p>
+            </div>
+            <button id="render-teaser" type="button" class="ghost-btn">Render teaser</button>
+          </div>
+          <div id="teaser-cards" class="teaser-cards" aria-label="Palette card preview"></div>
+          <div id="teaser-result" class="teaser-result" hidden>
+            <video id="teaser-video" controls playsinline preload="metadata"></video>
+            <div class="teaser-meta">
+              <span id="teaser-meta"></span>
+              <a id="teaser-download" class="ghost-btn small" download>Download MP4</a>
+            </div>
+          </div>
+          <p class="fine teaser-fine">The teaser is generated locally with ffmpeg. If the binary is missing, the button reports it and the rest of the page still works.</p>
+        </section>
+
         <section class="panel" aria-label="Storyboard">
           <div class="panel-head">
             <div>

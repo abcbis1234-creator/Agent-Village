@@ -49,6 +49,39 @@ for the ecosystem survey and roadmap.
 
 `npm test` covers the new JSON, resilience, security, and Archivist behavior.
 
+## Creative video studio (opt-in)
+
+Start with `VILLAGE_VIDEO=1`. The core server stays zero-dependency; the video extension is plain Node + `ffmpeg`/`ffprobe` when available.
+
+- **Quality floor** — every preset is 1080p or higher: `1080p60` (default), `1080p120`, `1440p60`, `4k60`, `4k120`. Lower resolutions are rejected.
+- **Agentic pipeline** — brief → director plan (hook, scenes, 5-aspect framing, limited transitions) → timeline → render → verify. `lib/video/pipeline.mjs`, `lib/video/render.mjs`, `lib/video/verify.mjs`.
+- **Clip sourcing** — licensed/public-domain hosts (Pexels, Pixabay, Wikimedia, Archive.org, NASA, Unsplash) are the safe default. Watermark stripping from TikTok/Pinterest is **off by default** and requires `VILLAGE_VIDEO_WATERMARK_STRIP=1` plus explicit consent; you are responsible for copyright and platform terms.
+- **Tools** — `video_timeline_create`, `video_timeline_add_asset`, `video_timeline_add_clip`, `video_plan_create`, `video_render_start`, `video_render_verify`, `video_watermark_strip`, `video_capabilities`.
+
+When `ffmpeg` is missing, render returns `{ render: "unsupported", timeline }` so a client or another machine can render it. Director resolves an explicit `FFMPEG_PATH` / `FFPROBE_PATH` first, then `bin/ffmpeg` / `bin/ffprobe`, then `PATH`.
+
+### Agent protocols
+
+- `GET /.well-known/agent-card.json` — A2A agent card (skills, streaming, endpoint).
+- `POST /a2a` — A2A JSON-RPC (`message/send`, `message/stream`, `tasks/get`, `tasks/cancel`).
+- `POST /ag-ui/run` — AG-UI typed event stream (`RUN_STARTED`, `TEXT_MESSAGE_*`, `TOOL_CALL_*`, `STATE_*`, `RUN_FINISHED`).
+- `node bin/mcp-server.mjs` — MCP server over stdio exposing the village tools to MCP hosts.
+
+## Competitive upgrades
+
+Recent work informed by public ChatGPT, Claude, Gemini, and DeepSeek patterns:
+
+- **Gemini and DeepSeek providers** with streaming support, including DeepSeek reasoning-content deltas.
+- **Filesystem skills** (`skills/*/SKILL.md`) ranked per request and injected into planning; see `GET /api/skills`.
+- **Memory controls** for listing, editing, exporting, and forgetting memories.
+- **Conversation forking** for branching a thread without losing the original.
+
+See [`COMPETITIVE_RESEARCH.md`](COMPETITIVE_RESEARCH.md) for sources, findings, and the remaining backlog.
+
+## Improvement catalog
+
+The repository maintains a 1,200-item, research-backed improvement backlog in [`ideas/`](ideas/README.md), with a prioritized top-50 roadmap and promotion guardrails.
+
 ## Living City scoreboard (Phase 0)
 
 An append-only, hash-chained ledger measures whether citizen generations improve on a
@@ -159,9 +192,15 @@ for the `--stateless` control so it never contaminates the treatment ledger:
 - `GET /api/runs/:id/checkpoints` — list stored checkpoints for a run
 - `GET /api/runs/:id/events` / `GET /api/runs/:id/export`
 - `GET /api/memory/retrieve?q=...`
+- `GET /api/memory` — list active memories
+- `GET /api/memory/export` — portable memory export
+- `PATCH /api/memory/:id` — edit text, tags, or importance
+- `DELETE /api/memory/:id` — forget a memory
 - `POST /api/memory/consolidate` — decay / promote / merge
 - `POST /api/memory/reflect` — synthesize episodic → semantic beliefs
 - `GET /api/memory/stats`
+- `GET /api/skills` / `GET /api/skills/:id` — filesystem-backed skill catalog
+- `POST /api/conversations/:id/fork` — fork a conversation
 - `GET/POST /api/knowledge` / `POST /api/feedback`
 - `GET /api/director/formats` — Director presets and export formats
 - `POST /api/director/plan` — brief → storyboard, timeline, captions, exports
@@ -183,7 +222,7 @@ for the `--stateless` control so it never contaminates the treatment ledger:
 
 ## SSE events
 
-`start` · `phase` · `memory_packet` · `scout_report` · `planner_raw` · `security_decision` · `tool_call` · `tool_result` · `tool_error` · `tool_denied` · `verification` · `brief` · `message_start` · `chunk` · `message_end` · `critique` · `revision_requested` · `archive_written` · `budget` · `suspended` · `done`
+`start` · `phase` · `memory_packet` · `skills_selected` · `scout_report` · `planner_raw` · `security_decision` · `tool_call` · `tool_result` · `tool_error` · `tool_denied` · `verification` · `brief` · `message_start` · `chunk` · `message_end` · `critique` · `revision_requested` · `archive_written` · `budget` · `suspended` · `done`
 
 ## Scripts
 
@@ -208,8 +247,10 @@ point, an effort estimate, and a source. Start with the
 
 ## Providers
 
-Set `VILLAGE_PROVIDER` to `mock`, `openai`, `ollama`, or `anthropic`. Without
-configuration, the server defaults to `mock` (deterministic, no network).
+Set `VILLAGE_PROVIDER` to `mock`, `openai`, `ollama`, `anthropic`, `gemini`, or
+`deepseek`. Without configuration, the server defaults to `mock` (deterministic,
+no network). Gemini and DeepSeek use their native streaming APIs; DeepSeek also
+supports reasoning-content streaming through the OpenAI-compatible adapter.
 
 Set `VILLAGE_API_TOKEN` to require `Authorization: Bearer <token>` on `/api/*`;
 query-string tokens are not accepted. Signed run exports require

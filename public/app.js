@@ -268,6 +268,10 @@ async function sendMessage(message) {
         }
         scrollBottom();
       }
+      else if (event === 'skills_selected') {
+        els.transcript.append(chip({ icon: '🧩', label: `skills: ${data.skills.length}`, detail: data.skills.map((s) => s.name).join(' · ') }));
+        scrollBottom();
+      }
       else if (event === 'scout_report') {
         els.transcript.append(chip({ icon: '🔍', label: 'scout', detail: `intent: ${data.intent}, domain: ${data.domain}${data.ambiguities?.length ? `, ambiguities: ${data.ambiguities.join(', ')}` : ''}` }));
         addTimeline('', 'Scout report', `${data.intent} · ${data.domain}`);

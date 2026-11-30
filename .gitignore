@@ -8,6 +8,18 @@ webnovels/
 Thumbs.db
 coverage/
 
+# Local media binaries (installed per machine, never committed).
+/bin/ffmpeg
+/bin/ffprobe
+/bin/*.gz
+/ffmpeg
+/ffprobe
+/ffmpeg.gz
+/ffprobe.gz
+
+# Director teaser renders (runtime, never committed).
+/media/teasers/
+
 # Living City runtime (the query set and code are committed)
 living-city/ledger.jsonl
 living-city/ledger.jsonl.lock

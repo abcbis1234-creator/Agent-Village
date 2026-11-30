@@ -16,6 +16,8 @@ const els = {
   description: $('description'), hashtags: $('hashtags'), checklist: $('checklist'),
   productionTags: $('production-tags'), assetManifest: $('asset-manifest'),
   copyDescription: $('copy-description'), copyHashtags: $('copy-hashtags'),
+  renderTeaser: $('render-teaser'), teaserCards: $('teaser-cards'), teaserResult: $('teaser-result'),
+  teaserVideo: $('teaser-video'), teaserMeta: $('teaser-meta'), teaserDownload: $('teaser-download'),
   status: $('director-status'), exportGrid: document.querySelector('.export-grid'),
 };
 
@@ -27,7 +29,10 @@ function setStatus(text, kind = '') {
 async function api(path, options) {
   const res = await fetch(path, options);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail ?? data.error ?? `HTTP ${res.status}`);
+  if (!res.ok) {
+    const message = data.detail ?? data.error ?? `HTTP ${res.status}`;
+    throw new Error(data.hint ? `${message} — ${data.hint}` : message);
+  }
   return data;
 }
 
@@ -39,7 +44,9 @@ function readableInk(hex) {
     return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
   const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-  return luminance > 0.38 ? '#0b0d12' : '#ffffff';
+  // 0.179 is the crossover where black and white contrast are equal, so the
+  // preview picks the same ink as the rendered teaser.
+  return luminance > 0.179 ? '#0b0d12' : '#ffffff';
 }
 
 function clock(ms) {
@@ -65,6 +72,19 @@ function clear(el) {
 function markDirty() {
   state.dirty = true;
   els.editNote.hidden = false;
+  invalidateTeaser();
+}
+
+function invalidateTeaser() {
+  if (!els.teaserResult) return;
+  els.teaserResult.hidden = true;
+  if (els.teaserVideo.getAttribute('src')) {
+    els.teaserVideo.pause();
+    els.teaserVideo.removeAttribute('src');
+    els.teaserVideo.load();
+  }
+  els.teaserMeta.textContent = '';
+  els.teaserDownload.removeAttribute('href');
 }
 
 async function copyText(text, label) {
@@ -167,6 +187,22 @@ function sceneField(labelText, input, wide = false) {
   const label = node('label', `scene-label${wide ? ' wide' : ''}`);
   label.append(node('span', '', labelText), input);
   return label;
+}
+
+function renderTeaserCards(plan) {
+  clear(els.teaserCards);
+  for (const scene of plan.scenes) {
+    const card = node('article', 'teaser-card');
+    card.style.setProperty('--card-bg', scene.color);
+    card.style.setProperty('--card-ink', readableInk(scene.color));
+    card.title = scene.action;
+    card.append(
+      node('span', 'teaser-card-label', `${String(scene.index).padStart(2, '0')} · ${scene.role}`),
+      node('strong', '', scene.onScreenText),
+      node('small', '', scene.voiceover || scene.action),
+    );
+    els.teaserCards.append(card);
+  }
 }
 
 function renderScenes(plan) {
@@ -349,6 +385,7 @@ function renderProduction(plan) {
 function render(plan) {
   state.plan = plan;
   state.dirty = false;
+  invalidateTeaser();
   els.empty.hidden = true;
   els.workspace.hidden = false;
   els.editNote.hidden = true;
@@ -359,6 +396,7 @@ function render(plan) {
   els.timelineMeta.textContent = `${plan.durationSeconds}s · ${plan.fps} fps · ${plan.scenes.length} scenes · ${plan.captions.length} caption cues`;
   renderPills(plan);
   renderTimeline(plan);
+  renderTeaserCards(plan);
   renderScenes(plan);
   renderPalette(plan);
   renderTypography(plan);
@@ -448,10 +486,40 @@ async function exportAs(format) {
   }
 }
 
+async function renderTeaserMp4() {
+  if (!state.plan || state.busy) return;
+  state.busy = true;
+  els.renderTeaser.disabled = true;
+  setStatus('Rendering the teaser…');
+  try {
+    const data = await api('/api/director/teaser', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: state.plan }),
+    });
+    els.teaserVideo.src = data.url;
+    els.teaserVideo.load();
+    els.teaserDownload.href = data.url;
+    els.teaserDownload.download = data.filename;
+    const size = data.bytes >= 1024 * 1024
+      ? `${(data.bytes / (1024 * 1024)).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(data.bytes / 1024))} KB`;
+    els.teaserMeta.textContent = `${data.width}×${data.height} · ${data.fps} fps · ${(data.durationMs / 1000).toFixed(1)}s · ${size}${data.cached ? ' · cached' : ''}`;
+    els.teaserResult.hidden = false;
+    setStatus(`Teaser ready · ${data.filename}`, 'ok');
+  } catch (error) {
+    setStatus(error.message, 'error');
+  } finally {
+    state.busy = false;
+    els.renderTeaser.disabled = false;
+  }
+}
+
 /* ---------- wiring ---------- */
 
 els.form.addEventListener('submit', generate);
 els.refresh.addEventListener('click', () => refreshPreview());
+els.renderTeaser.addEventListener('click', renderTeaserMp4);
 els.exportGrid?.addEventListener('click', (event) => {
   const button = event.target.closest('[data-format]');
   if (button) exportAs(button.dataset.format);

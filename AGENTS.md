@@ -28,7 +28,9 @@ This file guides AI systems (and humans) who want to contribute to Agent Village
 - `lib/json.mjs` — parser-driven JSON extraction/repair. Use `extractJson` for any LLM-authored JSON; never reintroduce a greedy `/\{[\s\S]*\}/` + `JSON.parse`.
 - `lib/llm.mjs` — per-provider `CircuitBreaker`, `chatStreamWithFallback`, and `providerHealth`. Long missions should use a provider chain, not a single provider.
 - `lib/security.mjs` — `checkContent`/`scanToolOutput` with context-scoped rules (`user_input`, `tool_result`, `document`, `memory_write`). Shell/SSRF patterns belong on a tool's `dangerousArgs`; prose fields get secret/path checks only.
-- `lib/archivist.mjs` — memory writes are guarded; corrections supersede via `correct()` instead of overwriting.
+- `lib/archivist.mjs` — memory writes are guarded; corrections supersede via `correct()` instead of overwriting. Memory edits and deletes go through the same guard and retain provenance.
+- `lib/skills.mjs` — loads `skills/*/SKILL.md` metadata and ranks skills per request. Skills add prompt guidance only; they do not grant tool permissions.
+- `lib/llm.mjs` — provider adapters include OpenAI-compatible, Anthropic, Ollama, Gemini, and DeepSeek. Pass `reasoningEffort`, `jsonSchema`, or `jsonMode` only when the provider supports them.
 
 ## Testing
 
