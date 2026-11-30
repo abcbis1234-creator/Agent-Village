@@ -470,3 +470,44 @@ test('director page is served with the same hardened headers', async () => {
     assert.match(await res.text(), /id="scene-grid"/);
   } finally { server.close(); }
 });
+
+test('skills catalog and conversation fork are exposed', async () => {
+  const { server, base } = await start();
+  try {
+    const skills = await (await fetch(`${base}/api/skills`)).json();
+    assert.ok(skills.skills.length >= 4);
+    const detail = await (await fetch(`${base}/api/skills/code-review`)).json();
+    assert.match(detail.body, /Code Review/);
+
+    const c = await (await fetch(`${base}/api/conversations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
+    const fork = await (await fetch(`${base}/api/conversations/${c.id}/fork`, { method: 'POST' })).json();
+    assert.notEqual(fork.id, c.id);
+    assert.equal(fork.parentId, c.id);
+  } finally { server.close(); }
+});
+
+test('memory management endpoints list, edit, export, and forget', async () => {
+  const { server, base } = await start();
+  try {
+    const created = await (await fetch(`${base}/api/knowledge`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'the vault is under the oak tree' }),
+    })).json();
+    const list = await (await fetch(`${base}/api/memory`)).json();
+    assert.ok(list.memories.some((m) => m.id === created.id));
+
+    const patched = await (await fetch(`${base}/api/memory/${created.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'the vault moved to the library', importance: 5 }),
+    })).json();
+    assert.equal(patched.text, 'the vault moved to the library');
+    assert.equal(patched.importance, 5);
+
+    const exported = await (await fetch(`${base}/api/memory/export`)).json();
+    assert.equal(exported.memories.length, 1);
+    assert.equal(exported.memories[0].text, 'the vault moved to the library');
+
+    const removed = await fetch(`${base}/api/memory/${created.id}`, { method: 'DELETE' });
+    assert.equal(removed.status, 200);
+    const after = await (await fetch(`${base}/api/memory`)).json();
+    assert.equal(after.memories.length, 0);
+  } finally { server.close(); }
+});

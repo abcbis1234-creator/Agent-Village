@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,10 +18,17 @@ import { WantBoard } from './lib/wants.mjs';
 import { GodMode } from './lib/godmode.mjs';
 import { Chronicle } from './lib/chronicle.mjs';
 import { Town } from './lib/town.mjs';
+import { loadSkills, publicSkill } from './lib/skills.mjs';
 import { redact, redactError } from './lib/redact.mjs';
 import { planProject, exportProject, buildExports, FORMATS, PLATFORMS, ASPECTS, TONE_NAMES, PACE_NAMES, FPS_VALUES } from './lib/director.mjs';
+import { TEASER_DIR, isTeaserFilename, renderTeaser } from './lib/director-teaser.mjs';
 import { route as routeModel, listAvailableModels } from './lib/routing/free-first.mjs';
 import { classifyFailure } from './lib/failures.mjs';
+import { agentCard } from './lib/protocol/agent-card.mjs';
+import { toAgUiEvents, runStarted, runFinished, runError, sseFrame } from './lib/protocol/ag-ui.mjs';
+import { listTools } from './lib/tools.mjs';
+
+const VIDEO_ENABLED = process.env.VILLAGE_VIDEO === '1' || process.env.VILLAGE_VIDEO === 'true';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC_DIR = resolve(join(HERE, 'public'));
@@ -185,6 +193,64 @@ async function serveStatic(req, res, pathname) {
   send(res, 200, data, { 'Content-Type': type }, head);
 }
 
+// Byte ranges keep <video> seeking responsive without adding a streaming
+// dependency. Invalid ranges get 416 as required by RFC 9110.
+function parseByteRange(header, size) {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(header).trim());
+  if (!match) return 'invalid';
+  let start = match[1] === '' ? null : Number(match[1]);
+  let end = match[2] === '' ? null : Number(match[2]);
+  if (start === null && end === null) return 'invalid';
+  if (start === null) {
+    start = Math.max(0, size - end);
+    end = size - 1;
+  } else if (end === null || end >= size) {
+    end = size - 1;
+  }
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || start >= size) return 'invalid';
+  return { start, end };
+}
+
+async function serveTeaser(req, res, name, head) {
+  if (!isTeaserFilename(name)) return sendError(res, 404, 'teaser not found', undefined, head);
+  const filePath = resolve(join(TEASER_DIR, name));
+  if (!filePath.startsWith(TEASER_DIR + sep)) return sendError(res, 404, 'teaser not found', undefined, head);
+  let info;
+  try { info = await stat(filePath); } catch { info = null; }
+  if (!info || !info.isFile() || info.size === 0) return sendError(res, 404, 'teaser not found', undefined, head);
+
+  const size = info.size;
+  const headers = {
+    'Content-Type': 'video/mp4',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'private, max-age=3600',
+  };
+  const range = parseByteRange(req.headers.range, size);
+  if (range === 'invalid') {
+    res.writeHead(416, { ...SECURITY_HEADERS, ...headers, 'Content-Range': `bytes */${size}` });
+    res.end();
+    return true;
+  }
+  const start = range ? range.start : 0;
+  const end = range ? range.end : size - 1;
+  res.writeHead(range ? 206 : 200, {
+    ...SECURITY_HEADERS,
+    ...headers,
+    'Content-Length': end - start + 1,
+    ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
+  });
+  if (head) {
+    res.end();
+    return true;
+  }
+  // Stream from disk so a long teaser never sits fully in memory.
+  const stream = createReadStream(filePath, { start, end });
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+  return true;
+}
+
 export function createApp({ store, metrics } = {}) {
   const _store = store ?? new Store(DATA_FILE);
   const _metrics = metrics ?? createMetrics();
@@ -253,6 +319,23 @@ async function route(req, res, url, ctx) {
   const method = req.method;
   const parts = url.pathname.split('/').filter(Boolean);
   const user = userOf(req);
+
+  // Protocol endpoints (A2A / AG-UI / agent card) are served outside /api.
+  if (url.pathname === '/.well-known/agent-card.json' && method === 'GET') {
+    const proto = String(req.headers['x-forwarded-proto'] ?? 'http');
+    const host = req.headers.host ?? `127.0.0.1:${PORT}`;
+    sendJson(res, 200, agentCard({ baseUrl: `${proto}://${host}`, videoEnabled: VIDEO_ENABLED }));
+    return true;
+  }
+  if (url.pathname === '/a2a' && method === 'POST') {
+    if (!checkToken(req, url)) return sendError(res, 401, 'Unauthorized', 'provide a valid VILLAGE_API_TOKEN', false), true;
+    await handleA2A(req, res, ctx, user); return true;
+  }
+  if (url.pathname === '/ag-ui/run' && method === 'POST') {
+    if (!checkToken(req, url)) return sendError(res, 401, 'Unauthorized', 'provide a valid VILLAGE_API_TOKEN', false), true;
+    await handleAgUi(req, res, ctx, user); return true;
+  }
+
   if (parts[0] !== 'api') return false;
 
   if (parts.length === 2 && parts[1] === 'health' && method === 'GET') { sendJson(res, 200, { ok: true }); return true; }
@@ -312,6 +395,29 @@ async function route(req, res, url, ctx) {
     }
     return true;
   }
+  // Render the plan as a silent palette-card MP4. This is optional: when
+  // ffmpeg is not installed the endpoint reports 503 and the page still works.
+  if (parts.length === 3 && parts[1] === 'director' && parts[2] === 'teaser' && method === 'POST') {
+    const body = await readJson(req, 512 * 1024);
+    try {
+      const teaser = await renderTeaser(body.plan);
+      sendJson(res, 200, { ok: true, ...teaser });
+    } catch (e) {
+      const status = Number.isInteger(e?.status) ? e.status : 500;
+      if (status >= 500) console.error('[director]', redactError(e));
+      sendError(
+        res,
+        status,
+        status >= 500 && status !== 503 ? 'failed to render the teaser' : e.message,
+        status === 503 ? 'install ffmpeg or set FFMPEG_PATH, then retry' : undefined,
+      );
+    }
+    return true;
+  }
+  if (parts.length === 4 && parts[1] === 'director' && parts[2] === 'teaser' && (method === 'GET' || method === 'HEAD')) {
+    await serveTeaser(req, res, parts[3], method === 'HEAD');
+    return true;
+  }
   // Risk-aware model routing (#40): pick a cost/complexity tier for a task.
   if (parts.length === 2 && parts[1] === 'route' && method === 'POST') {
     const body = await readJson(req);
@@ -320,6 +426,23 @@ async function route(req, res, url, ctx) {
     return true;
   }
   if (parts.length === 2 && parts[1] === 'route' && method === 'GET') { sendJson(res, 200, { models: listAvailableModels() }); return true; }
+  if (parts.length === 2 && parts[1] === 'tools' && method === 'GET') { sendJson(res, 200, { tools: listTools(), video: VIDEO_ENABLED }); return true; }
+  if (parts.length === 2 && parts[1] === 'skills' && method === 'GET') {
+    const skills = await loadSkills();
+    sendJson(res, 200, { skills: skills.map(publicSkill) }); return true;
+  }
+  if (parts.length === 3 && parts[1] === 'skills' && method === 'GET') {
+    const skill = (await loadSkills()).find((s) => s.id === parts[2] || s.name === parts[2]);
+    if (!skill) return sendError(res, 404, 'skill not found');
+    sendJson(res, 200, { ...publicSkill(skill), body: skill.body }); return true;
+  }
+
+  // Creative video extension (#video), mounted only when VILLAGE_VIDEO=1.
+  if (parts[1] === 'video') {
+    if (!VIDEO_ENABLED) { sendError(res, 404, 'video extension disabled', 'start with VILLAGE_VIDEO=1'); return true; }
+    await handleVideo(req, res, url, ctx, user);
+    return true;
+  }
 
   if (parts.length === 2 && parts[1] === 'conversations') {
     if (method === 'GET') { sendJson(res, 200, { conversations: ctx.store.listConversations(user) }); return true; }
@@ -334,6 +457,13 @@ async function route(req, res, url, ctx) {
     if (!c) return sendError(res, 404, 'not found');
     if (ownerOf(c) !== user) return sendError(res, 403, 'forbidden');
     sendJson(res, 200, c); return true;
+  }
+  if (parts.length === 4 && parts[1] === 'conversations' && parts[3] === 'fork' && method === 'POST') {
+    const conversation = ctx.store.getConversation(parts[2]);
+    if (!conversation) return sendError(res, 404, 'conversation not found');
+    if (conversation.user !== user) return sendError(res, 403, 'forbidden');
+    sendJson(res, 201, await ctx.store.forkConversation(parts[2], { user }));
+    return true;
   }
   if (parts.length === 4 && parts[1] === 'conversations' && parts[3] === 'chat' && method === 'POST') {
     await handleChat(req, res, parts[2], ctx, user); return true;
@@ -388,6 +518,32 @@ async function route(req, res, url, ctx) {
     return true;
   }
 
+  if (parts.length === 2 && parts[1] === 'memory' && method === 'GET') {
+    sendJson(res, 200, { memories: ctx.archivist.list({ user }) });
+    return true;
+  }
+  if (parts.length === 3 && parts[1] === 'memory' && parts[2] === 'export' && method === 'GET') {
+    const body = JSON.stringify(ctx.archivist.exportMemory({ user }), null, 2);
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="agent-village-memory.json"' });
+    res.end(body);
+    return true;
+  }
+  if (parts.length === 3 && parts[1] === 'memory' && (method === 'PATCH' || method === 'DELETE')) {
+    const id = parts[2];
+    if (method === 'DELETE') {
+      const removed = await ctx.archivist.forget(id, { user });
+      if (!removed) return sendError(res, 404, 'memory not found');
+      sendJson(res, 200, { deleted: true, id });
+      return true;
+    }
+    const body = await readJson(req);
+    try {
+      sendJson(res, 200, await ctx.archivist.update(id, body, { user }));
+    } catch (e) {
+      sendError(res, e.code === 'UNSAFE_MEMORY' ? 422 : 404, e.message);
+    }
+    return true;
+  }
   if (parts.length === 3 && parts[1] === 'memory' && parts[2] === 'retrieve' && method === 'GET') {
     const archivist = new Archivist(ctx.store);
     const q = url.searchParams.get('q') ?? '';
@@ -696,6 +852,220 @@ async function streamRun(req, res, { ctx, user, conversationId, runId, message, 
     ctx.aborts.delete(runId);
     if (!closed) { try { res.end(); } catch {} }
   }
+}
+
+const SSE_HEADERS = { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' };
+
+function partsText(parts) {
+  if (!Array.isArray(parts)) return '';
+  return parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('\n').trim();
+}
+
+async function newRun(ctx, user, title) {
+  const conversation = await ctx.store.createConversation({ agentId: 'village', title, user });
+  const run = ctx.store.createRun({ conversationId: conversation.id, provider: defaultProvider(), user });
+  return { conversation, run };
+}
+
+// A2A: JSON-RPC 2.0 over HTTP. Supports message/send, message/stream (SSE),
+// tasks/get, and tasks/cancel. Task artifacts are the pipeline's final answer.
+async function handleA2A(req, res, ctx, user) {
+  const body = await readJson(req);
+  const id = body?.id ?? null;
+  const method = body?.method;
+  const ok = (result) => sendJson(res, 200, { jsonrpc: '2.0', id, result });
+  const fail = (code, message) => sendJson(res, 200, { jsonrpc: '2.0', id, error: { code, message } });
+
+  if (method === 'tasks/get') {
+    const run = ctx.store.getRun(body?.params?.id);
+    if (!run) return fail(-32001, 'task not found');
+    const state = run.status === 'ok' ? 'completed' : run.status === 'error' ? 'failed' : run.status === 'cancelled' ? 'canceled' : 'working';
+    return ok({ kind: 'task', id: run.id, contextId: run.conversationId, status: { state } });
+  }
+  if (method === 'tasks/cancel') {
+    const ac = ctx.aborts.get(body?.params?.id);
+    if (ac) ac.abort();
+    return ok({ kind: 'task', id: body?.params?.id, status: { state: 'canceled' } });
+  }
+  if (method !== 'message/send' && method !== 'message/stream') return fail(-32601, `method not found: ${method}`);
+
+  const message = partsText(body?.params?.message?.parts);
+  if (!message) return fail(-32602, 'message.parts[].text required');
+
+  const { conversation, run } = await newRun(ctx, user, 'a2a');
+  const ac = new AbortController();
+  ctx.aborts.set(run.id, ac);
+
+  if (method === 'message/send') {
+    let final = '';
+    try {
+      for await (const evt of orchestrate({ message, provider: defaultProvider(), user, store: ctx.store, conversationId: conversation.id, runId: run.id, signal: ac.signal })) {
+        if (evt.type === 'message_end') final = evt.content;
+      }
+      await ctx.store.finishRun(run.id, { status: 'ok' });
+      ctx.aborts.delete(run.id);
+      return ok({
+        kind: 'task', id: run.id, contextId: conversation.id,
+        status: { state: 'completed' },
+        artifacts: [{ artifactId: `artifact-${run.id}`, parts: [{ kind: 'text', text: final }] }],
+      });
+    } catch (e) {
+      await ctx.store.finishRun(run.id, { status: 'error', error: e.message });
+      ctx.aborts.delete(run.id);
+      return fail(-32603, e.message);
+    }
+  }
+
+  res.writeHead(200, SSE_HEADERS);
+  const write = (result) => { try { res.write(`data: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`); } catch { /* client gone */ } };
+  write({ kind: 'task', id: run.id, contextId: conversation.id, status: { state: 'working' } });
+  let final = '';
+  try {
+    for await (const evt of orchestrate({ message, provider: defaultProvider(), user, store: ctx.store, conversationId: conversation.id, runId: run.id, signal: ac.signal })) {
+      if (evt.type === 'phase') write({ kind: 'status-update', taskId: run.id, final: false, status: { state: 'working', message: { role: 'agent', parts: [{ kind: 'text', text: `${evt.phase}:${evt.agentId ?? 'agent'}` }] } } });
+      if (evt.type === 'message_end') final = evt.content;
+    }
+    await ctx.store.finishRun(run.id, { status: 'ok' });
+    if (final) write({ kind: 'artifact-update', taskId: run.id, artifact: { artifactId: `artifact-${run.id}`, parts: [{ kind: 'text', text: final }] } });
+    write({ kind: 'status-update', taskId: run.id, final: true, status: { state: 'completed' } });
+  } catch (e) {
+    await ctx.store.finishRun(run.id, { status: 'error', error: e.message });
+    write({ kind: 'status-update', taskId: run.id, final: true, status: { state: 'failed', message: { role: 'agent', parts: [{ kind: 'text', text: e.message }] } } });
+  } finally {
+    ctx.aborts.delete(run.id);
+    try { res.end(); } catch { /* closed */ }
+  }
+}
+
+// AG-UI: one request in, one ordered stream of typed events out.
+async function handleAgUi(req, res, ctx, user) {
+  const body = await readJson(req);
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const lastUser = [...messages].reverse().find((m) => m?.role === 'user');
+  const message = typeof body?.message === 'string' ? body.message : typeof lastUser?.content === 'string' ? lastUser.content : partsText(lastUser?.content);
+  if (!message) return sendError(res, 422, 'message required');
+
+  const { conversation, run } = await newRun(ctx, user, 'ag-ui');
+  const threadId = body?.threadId ?? conversation.id;
+  const ac = new AbortController();
+  ctx.aborts.set(run.id, ac);
+  res.writeHead(200, SSE_HEADERS);
+  const send = (event) => { try { res.write(sseFrame(event)); } catch { /* closed */ } };
+
+  send(runStarted(run.id, threadId));
+  let messageId = `msg-${run.id}`;
+  try {
+    for await (const evt of orchestrate({ message, provider: defaultProvider(), user, store: ctx.store, conversationId: conversation.id, runId: run.id, signal: ac.signal })) {
+      for (const e of toAgUiEvents(evt, { messageId })) send(e);
+    }
+    await ctx.store.finishRun(run.id, { status: 'ok' });
+    send(runFinished(run.id, threadId));
+  } catch (e) {
+    await ctx.store.finishRun(run.id, { status: 'error', error: e.message });
+    send(runError(e.message));
+  } finally {
+    ctx.aborts.delete(run.id);
+    try { res.end(); } catch { /* closed */ }
+  }
+}
+
+// Video studio routes. Enabled with VILLAGE_VIDEO=1; the core server and all
+// other routes are unaffected when it is off.
+async function handleVideo(req, res, url, ctx, user) {
+  const method = req.method;
+  const seg = url.pathname.split('/').filter(Boolean).slice(2);
+  const projects = await import('./lib/video/projects.mjs');
+  const sources = await import('./lib/video/sources.mjs');
+  const pipeline = await import('./lib/video/pipeline.mjs');
+  const render = await import('./lib/video/render.mjs');
+
+  if (seg[0] === 'capabilities' && method === 'GET') {
+    sendJson(res, 200, { ...render.renderCapabilities(), ffmpeg: await render.ffmpegAvailable(), sourcing: sources.sourcingPolicy() });
+    return;
+  }
+  if (seg[0] === 'plan' && method === 'POST') {
+    const body = await readJson(req);
+    if (typeof body.message !== 'string' || !body.message.trim()) return sendError(res, 422, 'message required');
+    const plan = pipeline.fallbackPlan({ message: body.message, durationMs: body.durationMs ?? 15000 });
+    sendJson(res, 200, { plan, checklist: pipeline.renderChecklist(), ffmpeg: await render.ffmpegAvailable() });
+    return;
+  }
+  if (seg[0] === 'projects') {
+    if (seg.length === 1 && method === 'GET') return sendJson(res, 200, { projects: projects.listProjects(ctx.store, user) });
+    if (seg.length === 1 && method === 'POST') {
+      const body = await readJson(req);
+      const project = await projects.createProject(ctx.store, { user, title: body.title ?? 'Untitled edit', quality: body.quality ?? '1080p60' });
+      return sendJson(res, 201, projects.projectSummary(project));
+    }
+    if (seg.length === 2 && method === 'GET') {
+      const project = projects.getProject(ctx.store, seg[1], user);
+      if (!project) return sendError(res, 404, 'project not found');
+      return sendJson(res, 200, { ...projects.projectSummary(project), timeline: project.timeline });
+    }
+    if (seg.length === 3 && seg[2] === 'assets' && method === 'POST') {
+      const body = await readJson(req);
+      const project = projects.getProject(ctx.store, seg[1], user);
+      if (!project) return sendError(res, 404, 'project not found');
+      try { sources.assertLicensedUrl(body.src); } catch (e) { return sendError(res, 422, e.message); }
+      const asset = await projects.addAssetToProject(ctx.store, project, body);
+      return sendJson(res, 201, asset);
+    }
+    if (seg.length === 3 && seg[2] === 'clips' && method === 'POST') {
+      const body = await readJson(req);
+      const project = projects.getProject(ctx.store, seg[1], user);
+      if (!project) return sendError(res, 404, 'project not found');
+      try {
+        const clip = await projects.addClipToProject(ctx.store, project, body);
+        return sendJson(res, 201, clip);
+      } catch (e) { return sendError(res, 422, e.message); }
+    }
+    if (seg.length === 3 && seg[2] === 'watermark' && method === 'POST') {
+      const body = await readJson(req);
+      const project = projects.getProject(ctx.store, seg[1], user);
+      if (!project) return sendError(res, 404, 'project not found');
+      try {
+        sources.assertWatermarkConsent({ consent: body.consent, consentId: body.consentId, sourceUrl: body.sourceUrl });
+        const filter = sources.watermarkFilter({ mode: body.mode ?? 'delogo', box: body.box });
+        const asset = await projects.addAssetToProject(ctx.store, project, { kind: 'video', src: body.sourceUrl, license: 'social-unverified', attribution: 'watermark-stripped source' });
+        asset.watermarkFilter = filter;
+        await projects.saveProject(ctx.store, project);
+        await sources.recordWatermarkConsent(ctx.store, { user, sourceUrl: body.sourceUrl, consentId: body.consentId });
+        return sendJson(res, 201, { assetId: asset.id, filter, disclaimer: 'You are responsible for copyright and platform terms.' });
+      } catch (e) { return sendError(res, 422, e.message); }
+    }
+    if (seg.length === 3 && seg[2] === 'render' && method === 'POST') {
+      const body = await readJson(req);
+      const project = projects.getProject(ctx.store, seg[1], user);
+      if (!project) return sendError(res, 404, 'project not found');
+      const job = await projects.createJob(ctx.store, { projectId: project.id, user, kind: 'render' });
+      await projects.updateJob(ctx.store, job.id, { status: 'running' });
+      const root = fileURLToPath(new URL('media/renders/', import.meta.url));
+      const target = resolve(root, body.outputPath ?? `${project.id}.mp4`);
+      if (!target.startsWith(root)) {
+        await projects.updateJob(ctx.store, job.id, { status: 'error', error: 'outputPath outside media/renders' });
+        return sendError(res, 422, 'outputPath must stay inside media/renders');
+      }
+      try {
+        const result = await render.renderTimeline(project.timeline, { outputPath: target });
+        if (result.render === 'unsupported') {
+          await projects.updateJob(ctx.store, job.id, { status: 'unsupported', result: { timeline: project.timeline } });
+          return sendJson(res, 200, { jobId: job.id, render: 'unsupported', reason: result.reason, timeline: project.timeline });
+        }
+        const verify = await (await import('./lib/video/verify.mjs')).verifyRender(result.outputPath, project.timeline);
+        await projects.updateJob(ctx.store, job.id, { status: 'done', percent: 100, result: { outputPath: result.outputPath, durationMs: result.durationMs, verification: verify } });
+        return sendJson(res, 200, { jobId: job.id, render: 'ok', ...result, verification: verify });
+      } catch (e) {
+        await projects.updateJob(ctx.store, job.id, { status: 'error', error: e.message });
+        return sendError(res, 500, e.message);
+      }
+    }
+  }
+  if (seg[0] === 'jobs' && seg.length === 2 && method === 'GET') {
+    const job = projects.getJob(ctx.store, seg[1]);
+    if (!job || (user && job.user !== user)) return sendError(res, 404, 'job not found');
+    return sendJson(res, 200, job);
+  }
+  sendError(res, 404, 'not found');
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
