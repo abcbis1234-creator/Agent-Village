@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "description": "Phase B query set for the Living City scoreboard. Each query is answered once per citizen. expectedShape is checked deterministically.",
+  "queries": [
+    {
+      "id": "q1",
+      "prompt": "Explain in 80 to 120 words why a city should keep a public ledger of its decisions. Give one concrete failure the ledger prevents.",
+      "expectedShape": "text"
+    },
+    {
+      "id": "q2",
+      "prompt": "Return ONLY JSON with keys decision (string), reason (string), and confidence (number from 0 to 1) for this question: should the city add a night bus?",
+      "expectedShape": {
+        "type": "object",
+        "required": ["decision", "reason", "confidence"],
+        "properties": {
+          "decision": { "type": "string" },
+          "reason": { "type": "string" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "q3",
+      "prompt": "Propose one novel civic ritual that would help strangers trust each other. Describe the ritual and one risk in 100 to 150 words.",
+      "expectedShape": "text"
+    }
+  ]
+}
