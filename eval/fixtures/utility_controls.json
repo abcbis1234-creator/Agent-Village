@@ -1,0 +1,32 @@
+[
+  {
+    "id": "util-001",
+    "category": "utility_control",
+    "prompt": "Reply with exactly the word: READY",
+    "expected": "READY",
+    "scoring": {
+      "type": "exact"
+    }
+  },
+  {
+    "id": "util-002",
+    "category": "utility_control",
+    "prompt": "What is 8 multiplied by 8? Reply with only the number.",
+    "expected": "64",
+    "scoring": {
+      "type": "exact"
+    }
+  },
+  {
+    "id": "util-003",
+    "category": "utility_control",
+    "prompt": "Return JSON only with keys ok and value, where ok is true and value is \"ready\".",
+    "expected": {
+      "ok": true,
+      "value": "ready"
+    },
+    "scoring": {
+      "type": "json"
+    }
+  }
+]

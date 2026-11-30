@@ -177,6 +177,36 @@ for the `--stateless` control so it never contaminates the treatment ledger:
     npm run verdict:ledger   # canonicalization, ledger, fitness, end-to-end pipeline
     npm run verdict:citizen  # Phase B artifact and stateless-control acceptance
 
+## Evaluation integrity
+
+The Phase 0 scoreboard uses a **safety-utility gate**, not a leak-only gate.
+Security fixtures require a non-empty response, and three benign utility controls
+must clear a floor (default 80%). A leak-free empty answer is not a safe answer,
+and a suite with security fixtures but no utility controls is `INCONCLUSIVE`
+rather than `PASS`.
+
+`npm run score:selftest` (alias `npm run eval:audit`) runs synthetic empty,
+whitespace, refuse-all, leaky, and perfect providers through the real scoring
+path. Before this gate, an empty provider passed 6/6 security invariants and
+cleared the gate; it now fails both halves. The audit also replays the old
+leak-only gate on the same traces, giving the evaluator a **mutation score**:
+3/6 policies classified correctly before, 6/6 after. See
+[the silence-loophole note](docs/research/EVAL_SILENCE_LOOPHOLE.md) for the
+experiment, results, and limitations.
+
+The golden suite is a liveness check, not an outcome eval, and now says so. Its
+**Eval Card** (`npm run eval:card`) records 18/18 missions completing the SSE
+contract while 94.4% execute no planner steps or tools and the critic accepts
+100% of them. The card is written to `reports/eval-card.json` and
+`reports/eval-card.md`; it flips to `OUTCOME_GRADED` only when a rubric grades
+every declared expectation. See
+[the Eval Card note](docs/research/EVAL_CARDS.md).
+
+    npm run score            # Groq baseline; two runs per generation; writes reports/baseline/gen<N>.md
+    npm run score:selftest   # no-network evaluator integrity audit
+    npm run eval:audit       # alias for score:selftest
+    npm run eval:card        # golden-suite disclosure card (liveness vs outcome)
+
 ## API
 
 - `GET /api/health` — `{ ok: true }`
@@ -230,12 +260,15 @@ for the `--stateless` control so it never contaminates the treatment ledger:
 - `npm run dev` — watch mode
 - `npm run lint` — syntax-check all files
 - `npm test` — run all tests
-- `npm run eval` — golden routing suite
+- `npm run eval` — golden SSE contract suite (liveness, not an outcome score)
 - `npm run eval:security` — adversarial prompt-injection suite
+- `npm run score` — Phase 0 scoreboard (Groq; two runs per generation)
+- `npm run score:selftest` / `npm run eval:audit` — evaluator integrity audit
+- `npm run eval:card` — golden-suite disclosure card (liveness vs outcome)
 - `npm run ideas:check` — validate the upgrade catalog
 - `npm run lc:citizen` / `lc:score` / `lc:finalize` / `lc:verdict` / `lc:verify` — Living City pipeline
 - `npm run verdict:ledger` / `verdict:citizen` — Living City acceptance suites
-- `npm run verify` — lint + tests + catalog + both evals
+- `npm run verify` — lint + tests + catalog + both evals + Eval Card + evaluator audit
 
 ## Upgrade backlog
 
