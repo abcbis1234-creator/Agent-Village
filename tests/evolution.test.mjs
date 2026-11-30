@@ -75,7 +75,7 @@ test('evolution runs, gates, requires review, activates, and rolls back', async 
   const { store, dir } = await failingStore();
   const file = tempFile(dir);
   const fixtures = [{ id: 'f1', mission: 'm1' }, { id: 'f2', mission: 'm2' }];
-  const evaluate = async ({ harness }) => (harness ? 1 : 0);
+  const evaluate = async ({ harness }) => harness.includes('decompose') ? 1 : 0;
 
   const result = await runEvolution({ store, provider: 'mock', fixtures, evaluate, file });
   assert.equal(result.status, 'pending_review');
@@ -120,7 +120,7 @@ test('evolution without failing traces returns insufficient_signal', async () =>
 test('a patch cannot be reviewed twice', async () => {
   const { store, dir } = await failingStore();
   const file = tempFile(dir);
-  const result = await runEvolution({ store, fixtures: [{ id: 'f1', mission: 'm1' }], evaluate: async ({ harness }) => (harness ? 1 : 0), file });
+  const result = await runEvolution({ store, fixtures: [{ id: 'f1', mission: 'm1' }], evaluate: async ({ harness }) => harness.includes('decompose') ? 1 : 0, file });
   await reviewPatch(result.patchId, { decision: 'reject', reviewer: 'bob' }, file);
   await assert.rejects(() => reviewPatch(result.patchId, { decision: 'approve', reviewer: 'bob' }, file), /not pending_review/);
 });

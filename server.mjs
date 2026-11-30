@@ -24,6 +24,7 @@ import { agentCard } from './lib/protocol/agent-card.mjs';
 import { toAgUiEvents, runStarted, runFinished, runError, sseFrame } from './lib/protocol/ag-ui.mjs';
 import { listTools } from './lib/tools.mjs';
 import { runEvolution, loadHarness, harnessSummary, reviewPatch, rollbackPatch } from './lib/evolution/gepa.mjs';
+import { loadExploration, explorationSummary } from './lib/evolution/exploration.mjs';
 
 const VIDEO_ENABLED = process.env.VILLAGE_VIDEO === '1' || process.env.VILLAGE_VIDEO === 'true';
 
@@ -483,10 +484,14 @@ async function route(req, res, url, ctx) {
     return true;
   }
 
-  /* --- city evolution: GEPA harness patches (review-gated) --- */
+  /* --- city evolution: GEPA harness patches (review-gated) + exploration graph --- */
   if (parts.length >= 3 && parts[1] === 'city' && parts[2] === 'evolve') {
     if (parts.length === 3 && method === 'GET') {
       sendJson(res, 200, harnessSummary(await loadHarness()));
+      return true;
+    }
+    if (parts.length === 4 && parts[3] === 'exploration' && method === 'GET') {
+      sendJson(res, 200, explorationSummary(await loadExploration()));
       return true;
     }
     if (parts.length === 3 && method === 'POST') {
