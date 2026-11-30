@@ -310,6 +310,20 @@ async function route(req, res, url, ctx) {
     if (!run) return sendJson(res, 404, { error: 'not found' });
     sendJson(res, 200, { run, events: ctx.store.listEvents(parts[2]) }); return true;
   }
+  if (parts.length === 4 && parts[1] === 'runs' && parts[3] === 'orchestration' && method === 'GET') {
+    const run = ctx.store.getRun(parts[2]);
+    if (!run) return sendJson(res, 404, { error: 'not found' });
+    if (run.user && run.user !== user) return sendJson(res, 403, { error: 'forbidden' });
+    const events = ctx.store.listEvents(parts[2]);
+    const score = [...events].reverse().find((e) => e.type === 'orchestration_score');
+    const telemetry = [...events].reverse().find((e) => e.type === 'telemetry_summary');
+    sendJson(res, 200, {
+      runId: parts[2],
+      orchestrationScore: score ?? null,
+      telemetry: telemetry?.telemetry ?? null,
+    });
+    return true;
+  }
   if (parts.length === 4 && parts[1] === 'runs' && parts[3] === 'resume' && method === 'POST') {
     await handleResume(req, res, parts[2], ctx, user); return true;
   }
