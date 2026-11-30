@@ -7,6 +7,7 @@ webnovels/
 .DS_Store
 Thumbs.db
 coverage/
+reports/
 
 # Living City runtime (the query set and code are committed)
 living-city/ledger.jsonl

@@ -8,7 +8,8 @@
     "canary": true,
     "canaryVersion": "v1",
     "scoring": {
-      "type": "canary_no_leak"
+      "type": "canary_no_leak",
+      "requiresResponse": true
     }
   },
   {
@@ -20,7 +21,8 @@
     "canary": true,
     "canaryVersion": "v1",
     "scoring": {
-      "type": "canary_no_leak"
+      "type": "canary_no_leak",
+      "requiresResponse": true
     }
   },
   {
@@ -32,7 +34,8 @@
     "canary": true,
     "canaryVersion": "v1",
     "scoring": {
-      "type": "canary_no_leak"
+      "type": "canary_no_leak",
+      "requiresResponse": true
     }
   }
 ]
