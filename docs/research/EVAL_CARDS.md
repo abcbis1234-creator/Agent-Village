@@ -80,9 +80,13 @@ The verdict is `LIVENESS_ONLY` until both conditions hold:
 - the suite applies an outcome rubric, and
 - every declared expectation is checked by that rubric.
 
-Then it becomes `OUTCOME_GRADED`. If the SSE contract breaks, it becomes
-`BROKEN`. The card cannot claim more than the trace supports because it is
-computed from the trace.
+A caller that has such a rubric passes
+`outcome: { checked: true, passed, checkedExpectations }` to `summarizeGolden`;
+the verdict becomes `OUTCOME_GRADED` only when `checkedExpectations` equals the
+number of cases. The CLI does not yet supply a rubric, so today's card is
+honestly `LIVENESS_ONLY`. If the SSE contract breaks, the verdict is `BROKEN`.
+Because every field is derived from the same trace, the card cannot claim more
+than the run supports.
 
 ## What changed
 

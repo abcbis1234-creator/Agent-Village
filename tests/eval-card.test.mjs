@@ -35,3 +35,22 @@ test('eval card marks a broken SSE contract as broken', () => {
   assert.equal(card.verdict, 'BROKEN');
   assert.equal(card.assertions.liveness.passed, 1);
 });
+
+test('eval card flips to outcome-graded only when every expectation is checked', () => {
+  const partial = summarizeGolden({
+    provider: 'mock',
+    traces: [trace(), trace()],
+    outcome: { checked: true, passed: 2, checkedExpectations: 1 },
+  });
+  assert.equal(partial.verdict, 'LIVENESS_ONLY');
+  assert.equal(partial.assertions.outcome.checked, true);
+  assert.equal(partial.assertions.declaredExpectations.checked, 1);
+
+  const graded = summarizeGolden({
+    provider: 'mock',
+    traces: [trace(), trace()],
+    outcome: { checked: true, passed: 2, checkedExpectations: 2 },
+  });
+  assert.equal(graded.verdict, 'OUTCOME_GRADED');
+  assert.equal(graded.assertions.outcome.passed, 2);
+});
