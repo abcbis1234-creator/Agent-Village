@@ -27,6 +27,18 @@ import { classifyFailure } from './lib/failures.mjs';
 import { agentCard } from './lib/protocol/agent-card.mjs';
 import { toAgUiEvents, runStarted, runFinished, runError, sseFrame } from './lib/protocol/ag-ui.mjs';
 import { listTools } from './lib/tools.mjs';
+import { buildOrg } from './lib/dept/org.mjs';
+import { King } from './lib/dept/king.mjs';
+import { Metropolis } from './lib/dept/orchestrator.mjs';
+import { makePipelineAdapter } from './lib/dept/adapter.mjs';
+
+export const ORG_CONFIG = [
+  { id: 'math', toolSet: ['calculator'], heads: [{ id: 'arith-head', toolSet: ['calculator'], workerTypes: ['arithmetic', 'multi-step-math'], maxConcurrentWorkers: 10 }] },
+  { id: 'memory', toolSet: ['remember', 'recall'], heads: [{ id: 'memory-head', toolSet: ['remember', 'recall'], workerTypes: ['memory-remember', 'memory-recall'], maxConcurrentWorkers: 10 }] },
+  { id: 'retrieval', toolSet: ['recall', 'external_http'], heads: [{ id: 'retrieval-head', toolSet: ['recall', 'external_http'], workerTypes: ['research', 'multi-hop'], maxConcurrentWorkers: 10 }] },
+  { id: 'planning', toolSet: ['calculator', 'clock', 'recall'], heads: [{ id: 'planning-head', toolSet: ['calculator', 'clock', 'recall'], workerTypes: ['multi-step-plan', 'synthesis'], maxConcurrentWorkers: 10 }] },
+  { id: 'critique', toolSet: [], heads: [{ id: 'critique-head', toolSet: [], workerTypes: ['critique', 'review'], maxConcurrentWorkers: 10 }] },
+];
 
 const VIDEO_ENABLED = process.env.VILLAGE_VIDEO === '1' || process.env.VILLAGE_VIDEO === 'true';
 
@@ -263,6 +275,13 @@ export function createApp({ store, metrics } = {}) {
   const _chronicle = new Chronicle(_store);
   const _town = new Town(_store);
   const ctx = { store: _store, metrics: _metrics, memory: _memory, aborts: _aborts, archivist: _archivist, security: _security, wants: _wants, god: _god, chronicle: _chronicle, town: _town, draining: false, writers: new Map() };
+
+  const _org = buildOrg({ departments: ORG_CONFIG });
+  const _king = new King({ budgetMaxUsd: Number(process.env.VILLAGE_BUDGET_USD ?? 5) });
+  const _pipeline = makePipelineAdapter({ provider: defaultProvider(), store: _store, user: 'dept' });
+  const _metropolis = new Metropolis({ org: _org, king: _king, runPipeline: _pipeline });
+  ctx.king = _king;
+  ctx.metropolis = _metropolis;
 
   // Graceful drain (#4): stop accepting new runs, abort in-flight runs (their
   // SSE handlers emit 'cancelled'/'interrupted' and close), then flush the
@@ -701,6 +720,36 @@ async function route(req, res, url, ctx) {
     if (typeof body.text !== 'string' || !body.text.trim()) return sendError(res, 422, 'text required');
     const m = await ctx.memory.add(`[feedback] ${body.text.trim()}`, body.tags ?? [], user);
     sendJson(res, 201, m); return true;
+  }
+
+  // King: exception-only gate (21 CFR §11.50 signature + budget breaker).
+  if (parts.length === 4 && parts[1] === 'king' && parts[2] === 'approve' && method === 'POST') {
+    const body = await readJson(req);
+    try {
+      const record = ctx.king.approve({
+        requestId: parts[3],
+        artifactHash: body.artifactHash,
+        meaning: body.meaning,
+        approver: body.approver,
+      });
+      sendJson(res, 200, record);
+    } catch (e) {
+      sendJson(res, 422, { error: e.message });
+    }
+    return true;
+  }
+  if (parts.length === 3 && parts[1] === 'king' && parts[2] === 'pending' && method === 'GET') {
+    sendJson(res, 200, {
+      pending: [...ctx.king.approvals.values()],
+      spent: ctx.king.spent,
+      tripped: ctx.king.tripped,
+    });
+    return true;
+  }
+  // City stats: departments + head health + king state.
+  if (parts.length === 3 && parts[1] === 'city' && parts[2] === 'stats' && method === 'GET') {
+    sendJson(res, 200, ctx.metropolis?.stats() ?? { heads: {}, spent: 0, tripped: false });
+    return true;
   }
 
   sendError(res, 404, 'not found');
