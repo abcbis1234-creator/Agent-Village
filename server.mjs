@@ -548,7 +548,7 @@ async function route(req, res, url, ctx) {
     const archivist = new Archivist(ctx.store);
     const q = url.searchParams.get('q') ?? '';
     const results = archivist.retrieve(q, { user });
-    sendJson(res, 200, { results: results.map((r) => ({ id: r.memory.id, type: r.memory.type ?? 'episodic', text: r.memory.text, score: Number(r.score.toFixed(3)), relevance: Number(r.relevance.toFixed(3)), recency: Number(r.recency.toFixed(3)), importance: r.memory.importance, provenance: r.memory.provenance ?? [] })) });
+    sendJson(res, 200, { results: results.map((r) => ({ id: r.memory.id, type: r.memory.type ?? 'episodic', text: r.memory.text, score: Number(r.score.toFixed(3)), relevance: Number(r.relevance.toFixed(3)), recency: Number(r.recency.toFixed(3)), importance: r.memory.importance, provenance: r.memory.provenance ?? [], derivedFrom: r.memory.derivedFrom ?? [], stale: Boolean(r.stale), staleReasons: r.staleReasons ?? [] })) });
     return true;
   }
   if (parts.length === 3 && parts[1] === 'memory' && parts[2] === 'consolidate' && method === 'POST') {

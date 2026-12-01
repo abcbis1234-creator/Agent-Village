@@ -43,7 +43,7 @@ test('correction supersedes instead of overwriting', async () => {
   const m = await a.record({ text: 'the vault is under the oak tree', importance: 3 });
   const corrected = await a.correct(m.id, { correction: 'the vault moved to the library' });
   assert.notEqual(corrected.id, m.id);
-  assert.equal(m.supersededBy, 'corrected');
+  assert.equal(m.supersededBy, corrected.id);
 });
 
 test('stats can be scoped to one user', async () => {
