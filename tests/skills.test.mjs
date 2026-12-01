@@ -22,6 +22,7 @@ test('invalid custom skills fail soft individually', () => {
 });
 
 test('classifies requests into bounded domain skills', () => {
+  assert.equal(classifySkill('What is 15% of 240?').id, 'calculation');
   assert.equal(classifySkill('Analyze this retention.csv dataset and find outliers').id, 'data-insight');
   assert.equal(classifySkill('Research competitors and cite evidence').id, 'research-brief');
 });

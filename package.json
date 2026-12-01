@@ -13,6 +13,7 @@
     "test": "node --test tests/*.mjs",
     "eval": "node eval/run.mjs",
     "eval:security": "node eval/adversarial.mjs",
-    "verify": "npm run lint && npm test && npm run eval && npm run eval:security"
+    "eval:benchmark": "node eval/benchmark.mjs",
+    "verify": "npm run lint && npm test && npm run eval && npm run eval:security && npm run eval:benchmark"
   }
 }
