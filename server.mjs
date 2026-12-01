@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, realpath } from 'node:fs/promises';
 import { extname, join, resolve, sep, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
@@ -17,6 +17,8 @@ import { WantBoard } from './lib/wants.mjs';
 import { GodMode } from './lib/godmode.mjs';
 import { Chronicle } from './lib/chronicle.mjs';
 import { Town } from './lib/town.mjs';
+import { publicModelCatalog } from './lib/model-spine.mjs';
+import { publicSkills } from './lib/skills.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC_DIR = resolve(join(HERE, 'public'));
@@ -37,6 +39,7 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Cache-Control': 'no-store',
 };
 
 function send(res, status, body, extra = {}, head = false) {
@@ -56,15 +59,20 @@ function rateLimited(ip) {
 }
 setInterval(() => { const now = Date.now(); for (const [ip, b] of buckets) if (now - b.start > RATE_WINDOW_MS) buckets.delete(ip); }, RATE_WINDOW_MS).unref();
 
-function checkToken(req, url) {
-  if (!REQUIRE_TOKEN) return true;
+function checkToken(req, url, ctx) {
+  if (ctx.allowAnonymous) return true;
+  if (!REQUIRE_TOKEN) return false;
   const hdr = req.headers['authorization'];
-  const given = hdr?.startsWith('Bearer ') ? hdr.slice(7) : url.searchParams.get('token');
+  const given = hdr?.startsWith('Bearer ') ? hdr.slice(7) : null;
   if (!given) return false;
   const a = Buffer.from(given), b = Buffer.from(API_TOKEN);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-const userOf = (req) => String(req.headers['x-village-user'] ?? 'anon');
+const userOf = (req, ctx) => ctx.allowAnonymous ? String(req.headers['x-village-user'] ?? ctx.adminUser ?? 'anon') : (process.env.VILLAGE_API_USER ?? 'operator');
+
+function publicMemory(m) {
+  return { id: m.id, type: m.type ?? 'episodic', text: m.text, tags: m.tags ?? [], user: m.user, createdAt: m.createdAt, lastAccessedAt: m.lastAccessedAt, importance: m.importance, confidence: m.confidence, provenance: m.provenance ?? [] };
+}
 
 async function readJson(req, limit = MAX_BODY) {
   const type = (req.headers['content-type'] ?? '').toLowerCase();
@@ -76,8 +84,11 @@ async function readJson(req, limit = MAX_BODY) {
     chunks.push(c);
   }
   if (size === 0) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  let value;
+  try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { const e = new Error('Invalid JSON'); e.status = 400; throw e; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) { const e = new Error('JSON object required'); e.status = 400; throw e; }
+  return value;
 }
 
 async function serveStatic(req, res, pathname) {
@@ -91,14 +102,19 @@ async function serveStatic(req, res, pathname) {
   const filePath = resolve(join(PUBLIC_DIR, safe));
   if (filePath !== PUBLIC_DIR && !filePath.startsWith(PUBLIC_DIR + sep)) return send(res, 404, 'Not Found', { 'Content-Type': 'text/plain; charset=utf-8' }, head);
   let info;
-  try { info = await stat(filePath); } catch { info = null; }
+  try {
+    const publicReal = await realpath(PUBLIC_DIR);
+    const candidateReal = await realpath(filePath);
+    if (candidateReal !== publicReal && !candidateReal.startsWith(publicReal + sep)) return send(res, 404, 'Not Found', { 'Content-Type': 'text/plain; charset=utf-8' }, head);
+    info = await stat(candidateReal);
+  } catch { info = null; }
   if (!info || !info.isFile()) return send(res, 404, 'Not Found', { 'Content-Type': 'text/plain; charset=utf-8' }, head);
   const data = await readFile(filePath);
   const type = MIME.get(extname(filePath).toLowerCase()) ?? 'application/octet-stream';
   send(res, 200, data, { 'Content-Type': type }, head);
 }
 
-export function createApp({ store, metrics } = {}) {
+export function createApp({ store, metrics, allowAnonymous = false } = {}) {
   const _store = store ?? new Store(DATA_FILE);
   const _metrics = metrics ?? createMetrics();
   const _memory = new VectorMemory(_store);
@@ -109,7 +125,7 @@ export function createApp({ store, metrics } = {}) {
   const _god = new GodMode(_store);
   const _chronicle = new Chronicle(_store);
   const _town = new Town(_store);
-  const ctx = { store: _store, metrics: _metrics, memory: _memory, aborts: _aborts, archivist: _archivist, security: _security, wants: _wants, god: _god, chronicle: _chronicle, town: _town, draining: false };
+  const ctx = { store: _store, metrics: _metrics, memory: _memory, aborts: _aborts, archivist: _archivist, security: _security, wants: _wants, god: _god, chronicle: _chronicle, town: _town, draining: false, allowAnonymous, adminUser: process.env.VILLAGE_API_ADMIN_USER ?? process.env.VILLAGE_API_USER ?? 'operator' };
 
   // Graceful drain (#4): stop accepting new runs, abort in-flight runs (their
   // SSE handlers emit 'cancelled'/'interrupted' and close), then flush the
@@ -133,7 +149,7 @@ export function createApp({ store, metrics } = {}) {
         return sendJson(res, 503, { error: 'server is draining; retry later' }, head);
       }
       if (url.pathname.startsWith('/api/') && rateLimited(ip)) return sendJson(res, 429, { error: 'Too Many Requests' }, head);
-      if (url.pathname.startsWith('/api/') && !checkToken(req, url)) return sendJson(res, 401, { error: 'Unauthorized' }, head);
+      if (url.pathname.startsWith('/api/') && !checkToken(req, url, ctx)) return sendJson(res, 401, { error: 'Unauthorized' }, head);
       const handled = await route(req, res, url, ctx);
       if (handled) { _metrics.observeLatency(Date.now() - t0); return; }
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method Not Allowed' }, head);
@@ -154,12 +170,14 @@ export function createApp({ store, metrics } = {}) {
 async function route(req, res, url, ctx) {
   const method = req.method;
   const parts = url.pathname.split('/').filter(Boolean);
-  const user = userOf(req);
+  const user = userOf(req, ctx);
   if (parts[0] !== 'api') return false;
 
   if (parts.length === 2 && parts[1] === 'health' && method === 'GET') { sendJson(res, 200, { ok: true }); return true; }
   if (parts.length === 2 && parts[1] === 'metrics' && method === 'GET') { sendJson(res, 200, ctx.metrics.snapshot()); return true; }
   if (parts.length === 2 && parts[1] === 'providers' && method === 'GET') { sendJson(res, 200, { providers: listProviders(), default: defaultProvider() }); return true; }
+  if (parts.length === 2 && parts[1] === 'models' && method === 'GET') { sendJson(res, 200, { models: publicModelCatalog(), defaultProvider: defaultProvider() }); return true; }
+  if (parts.length === 2 && parts[1] === 'skills' && method === 'GET') { sendJson(res, 200, { skills: publicSkills() }); return true; }
   if (parts.length === 3 && parts[1] === 'providers' && parts[2] === 'health' && method === 'GET') { sendJson(res, 200, { ...(await probeAllProviders()), breakers: providerHealth() }); return true; }
   if (parts.length === 2 && parts[1] === 'agents' && method === 'GET') { sendJson(res, 200, { agents: publicAgents() }); return true; }
 
@@ -167,7 +185,9 @@ async function route(req, res, url, ctx) {
     if (method === 'GET') { sendJson(res, 200, { conversations: ctx.store.listConversations(user) }); return true; }
     if (method === 'POST') {
       const body = await readJson(req);
-      const c = await ctx.store.createConversation({ agentId: body.agentId ?? 'planner', title: body.title, user, provider: body.provider });
+      // Provider selection is a server policy in authenticated deployments.
+      // Anonymous mode remains available for local/test fixtures only.
+      const c = await ctx.store.createConversation({ agentId: body.agentId ?? 'planner', title: body.title, user, provider: ctx.allowAnonymous ? body.provider : undefined, skillId: typeof body.skillId === 'string' ? body.skillId : undefined });
       sendJson(res, 201, c); return true;
     }
   }
@@ -182,6 +202,8 @@ async function route(req, res, url, ctx) {
   }
 
   if (parts.length === 4 && parts[1] === 'runs' && parts[3] === 'cancel' && method === 'POST') {
+    const run = ctx.store.getRun(parts[2]);
+    if (!run || run.user !== user) return sendJson(res, 404, { error: 'not found' });
     const ac = ctx.aborts.get(parts[2]);
     if (!ac) return sendJson(res, 404, { error: 'not tracked' });
     ctx.metrics.inc('cancels');
@@ -190,7 +212,7 @@ async function route(req, res, url, ctx) {
   }
   if (parts.length === 4 && parts[1] === 'runs' && parts[3] === 'events' && method === 'GET') {
     const run = ctx.store.getRun(parts[2]);
-    if (!run) return sendJson(res, 404, { error: 'not found' });
+    if (!run || run.user !== user) return sendJson(res, 404, { error: 'not found' });
     sendJson(res, 200, { run, events: ctx.store.listEvents(parts[2]) }); return true;
   }
   if (parts.length === 4 && parts[1] === 'runs' && parts[3] === 'resume' && method === 'POST') {
@@ -198,7 +220,7 @@ async function route(req, res, url, ctx) {
   }
   if (parts.length === 4 && parts[1] === 'runs' && parts[3] === 'export' && method === 'GET') {
     const run = ctx.store.getRun(parts[2]);
-    if (!run) return sendJson(res, 404, { error: 'not found' });
+    if (!run || run.user !== user) return sendJson(res, 404, { error: 'not found' });
     const conv = ctx.store.getConversation(run.conversationId);
     const signed = signExport({ run, conversation: conv, events: ctx.store.listEvents(parts[2]) });
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="run-${parts[2]}.json"` });
@@ -229,14 +251,14 @@ async function route(req, res, url, ctx) {
     return true;
   }
   if (parts.length === 3 && parts[1] === 'memory' && parts[2] === 'stats' && method === 'GET') {
-    sendJson(res, 200, ctx.archivist.stats());
+    sendJson(res, 200, ctx.archivist.stats({ user }));
     return true;
   }
 
   /* --- town: wants board --- */
   if (parts.length === 2 && parts[1] === 'wants' && method === 'GET') {
     const status = url.searchParams.get('status') ?? 'open';
-    sendJson(res, 200, { wants: ctx.wants.list({ status }) });
+    sendJson(res, 200, { wants: ctx.wants.list({ status, user }) });
     return true;
   }
   if (parts.length === 2 && parts[1] === 'wants' && method === 'POST') {
@@ -250,7 +272,7 @@ async function route(req, res, url, ctx) {
   }
   if (parts.length === 4 && parts[1] === 'wants' && parts[3] === 'claim' && method === 'POST') {
     try {
-      sendJson(res, 200, ctx.wants.claim(parts[2], { by: 'citizen' }));
+      sendJson(res, 200, ctx.wants.claim(parts[2], { by: user }));
     } catch (e) {
       sendJson(res, 409, { error: e.message });
     }
@@ -259,7 +281,7 @@ async function route(req, res, url, ctx) {
   if (parts.length === 4 && parts[1] === 'wants' && parts[3] === 'fulfill' && method === 'POST') {
     const body = await readJson(req);
     try {
-      sendJson(res, 200, ctx.wants.fulfill(parts[2], { by: body.agent ?? 'citizen', result: body.result ?? '' }));
+      sendJson(res, 200, ctx.wants.fulfill(parts[2], { by: user, result: body.result ?? '' }));
     } catch (e) {
       sendJson(res, 409, { error: e.message });
     }
@@ -276,6 +298,7 @@ async function route(req, res, url, ctx) {
 
   /* --- town: god mode + world events --- */
   if (parts.length === 2 && parts[1] === 'godmode' && method === 'POST') {
+    if (user !== ctx.adminUser) return sendJson(res, 403, { error: 'admin required' });
     const body = await readJson(req);
     try {
       sendJson(res, 201, ctx.god.act({ ...body, user }));
@@ -298,10 +321,10 @@ async function route(req, res, url, ctx) {
     });
     let last = 0;
     const flush = () => {
-      for (const e of ctx.store.data.world ?? []) {
-        if (e.ts > last) {
+      for (const [index, e] of (ctx.store.data.world ?? []).entries()) {
+        if (index >= last) {
           try { res.write(`event: world_event\ndata: ${JSON.stringify(e)}\n\n`); } catch { return; }
-          last = e.ts;
+          last = index + 1;
         }
       }
     };
@@ -329,7 +352,7 @@ async function route(req, res, url, ctx) {
   if (parts.length === 2 && parts[1] === 'knowledge') {
     if (method === 'GET') {
       const q = url.searchParams.get('q') ?? '';
-      if (!q) return sendJson(res, 200, { all: ctx.store.listMemories(user) });
+      if (!q) { sendJson(res, 200, { all: ctx.store.listMemories(user).map(publicMemory) }); return true; }
       sendJson(res, 200, { results: ctx.memory.search(q, { k: 10, user }) }); return true;
     }
     if (method === 'POST') {
@@ -362,9 +385,10 @@ async function handleChat(req, res, conversationId, ctx, user) {
   ctx.metrics.inc('chats');
   await ctx.store.appendMessage(conversationId, { role: 'user', content: body.message });
 
-  const provider = body.provider ?? conversation.provider ?? defaultProvider();
-  const run = ctx.store.createRun({ conversationId, provider, user });
-  await streamRun(req, res, { ctx, user, conversationId, runId: run.id, message: body.message, provider, resume: false });
+  // Do not let an authenticated request select a costly or untrusted provider.
+  const provider = (ctx.allowAnonymous ? body.provider : undefined) ?? conversation.provider ?? defaultProvider();
+  const run = ctx.store.createRun({ conversationId, provider, user, skillId: conversation.skillId });
+  await streamRun(req, res, { ctx, user, conversationId, runId: run.id, message: body.message, provider, skillId: conversation.skillId, resume: false });
 }
 
 // Resume (#1): continue an interrupted/failed run from its last completed
@@ -387,12 +411,12 @@ async function handleResume(req, res, runId, ctx, user) {
   // Reset the run to running; prior events/checkpoints are preserved.
   run.status = 'running';
   await ctx.store.save();
-  await streamRun(req, res, { ctx, user, conversationId: run.conversationId, runId, message: lastUser.content, provider: run.provider ?? defaultProvider(), resume: true });
+  await streamRun(req, res, { ctx, user, conversationId: run.conversationId, runId, message: lastUser.content, provider: run.provider ?? defaultProvider(), skillId: run.skillId ?? conversation.skillId, resume: true });
 }
 
 // Shared SSE streaming for a run (new or resumed). Wires the abort controller,
 // pumps orchestrate() events to the client, and finalizes run status.
-async function streamRun(req, res, { ctx, user, conversationId, runId, message, provider, resume }) {
+async function streamRun(req, res, { ctx, user, conversationId, runId, message, provider, skillId, resume }) {
   const ac = new AbortController();
   ctx.aborts.set(runId, ac);
 
@@ -407,7 +431,7 @@ async function streamRun(req, res, { ctx, user, conversationId, runId, message, 
   emit('run_id', { runId });
 
   try {
-    for await (const evt of orchestrate({ message, provider, user, store: ctx.store, conversationId, runId, signal: ac.signal, resume })) {
+    for await (const evt of orchestrate({ message, provider, skillId, user, store: ctx.store, conversationId, runId, signal: ac.signal, resume })) {
       emit(evt.type, evt);
       if (evt.type === 'security_decision' && (evt.decision.verdict === 'deny')) ctx.metrics.inc('securityDenials');
       if (evt.type === 'critique' && evt.verdict.overall === 'reject') ctx.metrics.inc('criticRejects');

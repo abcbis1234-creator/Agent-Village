@@ -12,7 +12,7 @@ Thank you for wanting to improve Agent Village. Please read `AGENT_HANDOFF.md` a
 ## What is welcome
 
 - Bug fixes to `server.mjs` or `public/` files.
-- Tests under `test/` for new or changed behavior.
+- Tests under `tests/` for new or changed behavior.
 - Documentation improvements in `README.md`, `AGENTS.md`, `AGENT_HANDOFF.md`.
 - New capability modules behind the server boundary in `server.mjs`.
 
@@ -26,8 +26,9 @@ Thank you for wanting to improve Agent Village. Please read `AGENT_HANDOFF.md` a
 ## Checks
 
 ```bash
-npm run check   # syntax-check server.mjs and public/app.js
-npm test        # run the Node built-in test suite under test/
+npm run lint    # syntax-check application, library, browser, and test modules
+npm test        # run the Node built-in test suite under tests/
+npm run verify  # lint, tests, and both evaluation suites
 ```
 
 Both must pass before a PR is reviewed.

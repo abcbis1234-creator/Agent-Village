@@ -4,7 +4,7 @@
 
 | Version | Supported |
 |---------|-----------|
-| 1.0.x   | :white_check_mark: |
+| 3.x     | :white_check_mark: |
 
 ## Reporting a Vulnerability
 
@@ -12,13 +12,15 @@ Please disclose security concerns responsibly. Open an issue in this repository 
 
 ## Security Design
 
-- **Provider-neutral**: no LLM, image, speech, or storage provider is wired in by default. No browser-side API keys or secrets.
+- **Provider-neutral**: the default provider is mock unless a server-side provider is explicitly configured. No browser-side API keys or secrets.
+- **Authentication**: configure `VILLAGE_API_TOKEN` in any non-test deployment. Requests without a valid `Authorization: Bearer` token are rejected; anonymous mode is available only when explicitly passed by an embedding test/local harness.
+- **Tenant isolation**: conversations, runs, events, exports, wants, and memory operations are scoped to the authenticated server-derived identity. Godmode is restricted to the configured admin identity.
 - **Server-only seam**: credentials and provider keys never reach the browser.
-- **Static file guarding**: `staticFile` in `server.mjs` rejects `..` segments, resolves paths, and verifies the result stays inside `public/` and is a regular file.
+- **Static file guarding**: `serveStatic` in `server.mjs` rejects encoded NUL/traversal input, resolves paths, verifies the real path stays inside `public/`, and serves only regular files.
 - **Security headers**: every response sends `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and a restrictive `Content-Security-Policy`.
-- **Request limits**: request bodies are capped at 20 KB. `POST /api/run` is rate-limited (30 requests per minute per IP) and returns `429` when exceeded.
-- **Input validation**: `runTask` validates the request body type and `cleanMission` enforces a non-empty string of at most 1200 characters.
-- **Graceful shutdown**: `SIGTERM`/`SIGINT` close the server and exit with a 10-second forced fallback.
+- **Request limits**: JSON request bodies are capped at 64 KiB and API requests are rate-limited to 120 requests per minute per IP, returning `429` when exceeded.
+- **Input validation**: JSON endpoints require object bodies; route-specific handlers validate state transitions, ownership, bounded text, and tool arguments.
+- **Graceful shutdown**: `SIGTERM`/`SIGINT` drain tracked runs, abort in-flight work, flush persistence, and retain a forced fallback.
 
 ## Contributor Rules
 

@@ -10,7 +10,7 @@ async function start() {
   const dir = await mkdtemp(join(tmpdir(), 'av-'));
   const store = new Store(join(dir, 'state.json'));
   await store.load();
-  const { server } = createApp({ store });
+  const { server } = createApp({ store, allowAnonymous: true });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
   return { server, port, base: `http://127.0.0.1:${port}` };
