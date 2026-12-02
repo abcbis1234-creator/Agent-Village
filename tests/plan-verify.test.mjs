@@ -35,7 +35,9 @@ test('verifyPlan rejects missing required args and wrong types', () => {
   assert.match(r.rejected[2].reason, /unexpected arg/);
 });
 
-test('verifyPlan accepts optional args omitted', () => {
-  const r = verifyPlan([{ tool: 'recall', args: { query: 'x' } }], security); // k is optional
-  assert.equal(r.accepted.length, 1);
+test('verifyPlan rejects planner-only tools for builder role', () => {
+  const r = verifyPlan([{ tool: 'dispatch', args: {} }], security, { role: 'builder' });
+  assert.equal(r.accepted.length, 0);
+  assert.equal(r.rejected.length, 1);
+  assert.match(r.rejected[0].reason, /tool_not_in_registry: dispatch/);
 });

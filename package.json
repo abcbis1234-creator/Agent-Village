@@ -14,6 +14,7 @@
     "test": "node --test tests/*.test.mjs",
     "eval": "node eval/run.mjs",
     "eval:security": "node eval/adversarial.mjs",
-    "verify": "npm run lint && npm test && npm run eval && npm run eval:security"
+    "verify": "npm run lint && npm test && npm run eval && npm run eval:security",
+    "check:boundaries": "node scripts/check-boundaries.mjs"
   }
 }

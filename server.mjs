@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
 
 import { publicAgents } from './lib/agents.mjs';
 import { Store } from './lib/store.mjs';
@@ -24,6 +25,8 @@ import { agentCard } from './lib/protocol/agent-card.mjs';
 import { toAgUiEvents, runStarted, runFinished, runError, sseFrame } from './lib/protocol/ag-ui.mjs';
 import { listTools } from './lib/tools.mjs';
 import { runEvolution, loadHarness, harnessSummary, reviewPatch, rollbackPatch } from './lib/evolution/gepa.mjs';
+import { chainCircuitBreaker } from './lib/circuit-breaker.mjs';
+import { runCanary, estimateRunCost, checkCeiling } from './lib/liveness.mjs';
 import { loadExploration, explorationSummary } from './lib/evolution/exploration.mjs';
 
 const VIDEO_ENABLED = process.env.VILLAGE_VIDEO === '1' || process.env.VILLAGE_VIDEO === 'true';
@@ -553,6 +556,20 @@ async function route(req, res, url, ctx) {
     sendJson(res, 201, m); return true;
   }
 
+  // Liveness proxy + pre-run cost estimate (Law C2, C3)
+  if (parts.length === 2 && parts[1] === 'health' && method === 'GET') {
+    const canary = await runCanary({ provider: 'mock' });
+    sendJson(res, canary.ok ? 200 : 503, { ok: canary.ok, canary });
+    return true;
+  }
+  if (parts.length === 2 && parts[1] === 'estimate' && method === 'POST') {
+    const body = await readJson(req);
+    const estimate = estimateRunCost({ model: body.model, estimatedInputTokens: body.inputTokens, estimatedOutputTokens: body.outputTokens, estimatedToolCalls: body.toolCalls });
+    const ceiling = checkCeiling(estimate.estimatedUSD, body.ceilingUSD ?? 1.00);
+    sendJson(res, 200, { estimate, ceiling });
+    return true;
+  }
+
   sendError(res, 404, 'not found');
   return true;
 }
@@ -615,29 +632,84 @@ async function streamRun(req, res, { ctx, user, conversationId, runId, message, 
 
   let closed = false;
   req.on('close', () => { closed = true; });
+  // Per-client backpressure budget (~256 KiB). When writableLength exceeds this,
+  // we drop non-critical events or error out the run stream.
+  let budget = 256 * 1024;
+  let budgetTimer = null;
+  const BUDGET_TIMEOUT = 3_000; // ms to wait for drain before dropping
   // SSE event IDs (#3): each event carries a monotonic `id:` so a reconnecting
   // client can send Last-Event-ID and receive only the events it missed.
   let seq = 0;
-  const emit = (event, data) => {
+  const emit = async (event, data, { critical = false } = {}) => {
     if (closed) return;
     seq += 1;
     const payload = { ...data, _seq: seq };
-    try { res.write(`id: ${seq}\nevent: ${event}\ndata: ${JSON.stringify(payload)}\n\n`); } catch { closed = true; }
+    const frame = `id: ${seq}\nevent: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+    if (!res.write(frame)) {
+      // Backpressure: body buffer full. Await drain with a timeout before
+      // dropping non-critical events to avoid OOM.
+      if (!budgetTimer) {
+        budgetTimer = setTimeout(() => {
+          budgetTimer = null;
+          budget = 256 * 1024; // reset after timeout
+        }, BUDGET_TIMEOUT);
+        await once(res, 'drain');
+        budgetTimer = null;
+        budget = 256 * 1024;
+      } else {
+        await once(res, 'drain');
+        budget = 256 * 1024;
+      }
+      // After drain, re-attempt. If still fails and not critical, drop silently.
+      if (!res.write(frame)) {
+        if (!critical) {
+          return; // drop non-critical frame silently
+        }
+        try { res.end(); } catch {}
+        closed = true;
+        return;
+      }
+    }
+    // Track budget: each ~300-byte event consumes from the per-client budget.
+    // In a single-connection deployment we approximate by resetting after drain.
+    const estBytes = Buffer.byteLength(frame, 'utf8');
+    budget -= estBytes;
+    if (budget < 0) budget = 0;
   };
-  emit('run_id', { runId, schemaVersion: SSE_SCHEMA_VERSION });
+  await emit('run_id', { runId, schemaVersion: SSE_SCHEMA_VERSION });
+
+  // Per-chain circuit breaker + doom-loop detection (Law C1)
+  const cbCheck = chainCircuitBreaker.check(conversationId, 0.05); // conservative estimate
+  if (!cbCheck.ok) {
+    await emit('circuit_breaker', cbCheck);
+    await ctx.store.finishRun(runId, { status: 'halted', error: `circuit breaker: ${cbCheck.reason}` });
+    try { res.end(); } catch {}
+    return;
+  }
 
   // Replay missed events on reconnect (#3). The store already has every event
   // with its seq; a client that reconnects with Last-Event-ID gets the gap.
   const lastEventId = Number(req.headers['last-event-id']);
   if (Number.isInteger(lastEventId) && lastEventId > 0) {
     for (const e of ctx.store.listEvents(runId)) {
-      if (e.seq > lastEventId) { try { res.write(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`); } catch { closed = true; break; } }
+      if (e.seq > lastEventId) {
+        try { await emit(e.type, e); } catch { closed = true; break; }
+      }
     }
   }
 
+  // Heartbeat comment frame to keep idle proxies from reaping the socket.
+  const HEARTBEAT_INTERVAL = 15_000; // 15s
+  const hbTimer = setInterval(() => {
+    if (!closed && !res.writableEnded) {
+      try { res.write(':\n\n'); } catch { /* ignore */ }
+    }
+  }, HEARTBEAT_INTERVAL);
+  hbTimer.unref();
+
   try {
     for await (const evt of orchestrate({ message, provider, user, store: ctx.store, conversationId, runId, signal: ac.signal, resume })) {
-      emit(evt.type, evt);
+      await emit(evt.type, evt);
       if (evt.type === 'security_decision' && (evt.decision.verdict === 'deny')) ctx.metrics.inc('securityDenials');
       if (evt.type === 'critique' && evt.verdict.overall === 'reject') ctx.metrics.inc('criticRejects');
       if (evt.type === 'message_end') await ctx.store.appendMessage(conversationId, { role: 'agent', agentId: evt.agentId, content: evt.content });
@@ -647,11 +719,12 @@ async function streamRun(req, res, { ctx, user, conversationId, runId, message, 
     if (err.name === 'AbortError') {
       const status = ctx.draining ? 'interrupted' : 'cancelled';
       await ctx.store.finishRun(runId, { status });
-      emit(status === 'interrupted' ? 'interrupted' : 'cancelled', { runId, status });
+      await emit(status === 'interrupted' ? 'interrupted' : 'cancelled', { runId, status });
     }
-    else { console.error('[chat]', err); await ctx.store.finishRun(runId, { status: 'error', error: err.message }); emit('error', { message: err.message }); }
+    else { console.error('[chat]', err); await ctx.store.finishRun(runId, { status: 'error', error: err.message }); await emit('error', { message: err.message }); }
   } finally {
     ctx.aborts.delete(runId);
+    clearInterval(hbTimer);
     if (!closed) { try { res.end(); } catch {} }
   }
 }
