@@ -10,7 +10,7 @@ import { assertLicensedUrl, assertWatermarkConsent, watermarkFilter, isWatermark
 import { buildFfmpegArgs } from '../lib/video/render.mjs';
 import { fallbackPlan, normalizePlan, planToTimelineOps, detectVideoIntent, renderChecklist } from '../lib/video/pipeline.mjs';
 import { createProject, getProject, addAssetToProject, addClipToProject, listProjects, projectSummary } from '../lib/video/projects.mjs';
-import { Store } from '../lib/store.mjs';
+import { Store, SCHEMA_VERSION } from '../lib/store.mjs';
 
 test('quality presets are all >= 1080p and floor is enforced', () => {
   for (const p of listQualityPresets()) {
@@ -121,7 +121,7 @@ test('projects persist through the store and are user-scoped', async () => {
   assert.equal(list.length, 1);
   assert.equal(list[0].durationMs, 1500);
   assert.equal(projectSummary(project).assets, 1);
-  assert.equal(store.version, 2);
+  assert.equal(store.version, SCHEMA_VERSION);
 });
 
 test('sourcing policy exposes both paths', () => {

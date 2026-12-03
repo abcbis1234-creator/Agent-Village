@@ -201,3 +201,45 @@ test('listRuns is scoped and newest-first', async () => {
   assert.deepEqual(s.listRuns().map((r) => r.id), [b.id, a.id]);
   assert.deepEqual(s.listRuns({ sinceMs: 1500 }).map((r) => r.id), [b.id]);
 });
+
+test('schema v2 migrates persistent citizens without changing existing data', async () => {
+  const path = await tmpPath();
+  await writeFile(path, JSON.stringify({
+    version: 2,
+    conversations: {},
+    memories: [{ id: 'legacy-memory', text: 'keep me', user: 'anon' }],
+    runs: {},
+    events: {},
+    checkpoints: {},
+    capabilities: [],
+    wants: [],
+    world: [],
+    audit: [],
+    reflections: [],
+    video: { projects: {}, jobs: {} },
+  }));
+
+  const store = new Store(path);
+  await store.load();
+  assert.equal(store.version, 3);
+  assert.deepEqual(store.data.citizens, {});
+  assert.equal(store.data.memories[0].id, 'legacy-memory');
+  const backup = JSON.parse(await readFile(`${path}.bak`, 'utf8'));
+  assert.equal(backup.version, 2);
+});
+
+test('citizen records survive store reload and remain owner-scoped', async () => {
+  const path = await tmpPath();
+  const first = new Store(path);
+  await first.load();
+  await first.registerCitizen({
+    id: 'citizen-ada', name: 'Ada', role: 'builder', owner: 'user-a',
+    status: 'active', skills: {}, createdAt: 1, updatedAt: 1,
+  });
+
+  const second = new Store(path);
+  await second.load();
+  assert.equal(second.getCitizen('citizen-ada').name, 'Ada');
+  assert.equal(second.listCitizens({ owner: 'user-a' }).length, 1);
+  assert.equal(second.listCitizens({ owner: 'user-b' }).length, 0);
+});
