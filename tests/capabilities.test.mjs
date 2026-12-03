@@ -30,7 +30,7 @@ const evidence = {
 };
 
 test('proposes a versioned candidate with a canonical manifest hash', async () => {
-  const registry = new CapabilityRegistry(fakeStore());
+  const registry = new CapabilityRegistry(fakeStore(), { evidenceVerifier: async () => ({ verified: true, statementDigest: 'b'.repeat(64) }) });
   const first = await registry.propose(manifest, { createdBy: 'citizen-1' });
   assert.equal(first.id, 'python-basics@1.0.0');
   assert.equal(first.status, 'candidate');
@@ -42,19 +42,19 @@ test('proposes a versioned candidate with a canonical manifest hash', async () =
   assert.equal(registry.list({ status: 'candidate' }).length, 1);
 });
 test('rejects invalid identifiers, versions, unknown fields, and oversized instructions', async () => {
-  const registry = new CapabilityRegistry(fakeStore());
+  const registry = new CapabilityRegistry(fakeStore(), { evidenceVerifier: async () => ({ verified: true, statementDigest: 'b'.repeat(64) }) });
   await assert.rejects(() => registry.propose({ ...manifest, skillId: 'Python Basics' }), /kebab-case/);
   await assert.rejects(() => registry.propose({ ...manifest, version: 'latest' }), /semantic versioning/);
   await assert.rejects(() => registry.propose({ ...manifest, executable: 'run me' }), /unknown manifest fields/);
   await assert.rejects(() => registry.propose({ ...manifest, instructions: 'x'.repeat(12_001) }), /exceeds/);
 });
 test('does not silently overwrite an existing skill version', async () => {
-  const registry = new CapabilityRegistry(fakeStore());
+  const registry = new CapabilityRegistry(fakeStore(), { evidenceVerifier: async () => ({ verified: true, statementDigest: 'b'.repeat(64) }) });
   await registry.propose(manifest);
   await assert.rejects(() => registry.propose(manifest), (error) => error.code === 'CAPABILITY_EXISTS');
 });
 test('approval requires held-out, security, regression, transfer, and improvement evidence', async () => {
-  const registry = new CapabilityRegistry(fakeStore());
+  const registry = new CapabilityRegistry(fakeStore(), { evidenceVerifier: async () => ({ verified: true, statementDigest: 'b'.repeat(64) }) });
   const candidate = await registry.propose(manifest);
   await assert.rejects(() => registry.approve(candidate.id, { ...evidence, heldOut: { total: 5, passed: 4 } }), /all held-out cases must pass/);
   await assert.rejects(() => registry.approve(candidate.id, { ...evidence, security: false }), /security gate must pass/);
@@ -63,7 +63,7 @@ test('approval requires held-out, security, regression, transfer, and improvemen
   assert.equal(registry.get(candidate.id).status, 'candidate');
 });
 test('approved capabilities retain a hash of the evaluation evidence', async () => {
-  const registry = new CapabilityRegistry(fakeStore());
+  const registry = new CapabilityRegistry(fakeStore(), { evidenceVerifier: async () => ({ verified: true, statementDigest: 'b'.repeat(64) }) });
   const candidate = await registry.propose(manifest);
   const approved = await registry.approve(candidate.id, evidence);
   assert.equal(approved.status, 'approved');
@@ -73,6 +73,12 @@ test('approved capabilities retain a hash of the evaluation evidence', async () 
   await assert.rejects(() => registry.approve(candidate.id, evidence), /only candidate/);
 });
 test('does not approve a capability that does not exist', async () => {
-  const registry = new CapabilityRegistry(fakeStore());
+  const registry = new CapabilityRegistry(fakeStore(), { evidenceVerifier: async () => ({ verified: true, statementDigest: 'b'.repeat(64) }) });
   await assert.rejects(() => registry.approve('missing@1.0.0', evidence), (error) => error.code === 'CAPABILITY_NOT_FOUND');
+});
+
+test('approval fails closed when no trusted evidence verifier is configured', async () => {
+  const registry = new CapabilityRegistry(fakeStore());
+  const candidate = await registry.propose(manifest);
+  await assert.rejects(() => registry.approve(candidate.id, evidence), /verifier is not configured/);
 });
