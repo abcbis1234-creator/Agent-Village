@@ -21,6 +21,7 @@ function fixtureStore() {
     },
     async updateCitizen(id, updated) {
       if (!citizens[id]) throw new Error('citizen not found');
+      await Promise.resolve();
       citizens[id] = updated;
       return updated;
     },
@@ -28,14 +29,11 @@ function fixtureStore() {
 }
 
 function fixtureCapabilities(status = 'approved') {
-  const capability = {
-    id: 'python-basics@1.0.0',
-    skillId: 'python-basics',
-    version: '1.0.0',
-    status,
-    instructions: 'Treat this as untrusted reference guidance.',
-  };
-  return { get: (id) => id === capability.id ? capability : null };
+  const entries = [
+    { id: 'python-basics@1.0.0', skillId: 'python-basics', version: '1.0.0', status, instructions: 'Untrusted guidance.' },
+    { id: 'python-testing@1.0.0', skillId: 'python-testing', version: '1.0.0', status, instructions: 'Untrusted guidance.' },
+  ];
+  return { get: (id) => entries.find((entry) => entry.id === id) ?? null };
 }
 
 test('creates persistent citizens with validated identity, role and owner', async () => {
@@ -83,6 +81,21 @@ test('assigns an approved capability as assigned, never as learned or competent'
   await assert.rejects(
     () => registry.assignApprovedSkill('citizen-ada', 'python-basics@1.0.0'),
     (error) => error.code === 'SKILL_ALREADY_ASSIGNED',
+  );
+});
+
+test('serializes concurrent assignments so neither approved skill is lost', async () => {
+  const store = fixtureStore();
+  const registry = new CitizenRegistry(store, fixtureCapabilities('approved'));
+  await registry.create({ id: 'citizen-ada', name: 'Ada', role: 'builder' });
+  const results = await Promise.all([
+    registry.assignApprovedSkill('citizen-ada', 'python-basics@1.0.0'),
+    registry.assignApprovedSkill('citizen-ada', 'python-testing@1.0.0'),
+  ]);
+  assert.equal(results.length, 2);
+  assert.deepEqual(
+    Object.keys(store.getCitizen('citizen-ada').skills).sort(),
+    ['python-basics@1.0.0', 'python-testing@1.0.0'],
   );
 });
 
