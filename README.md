@@ -231,6 +231,8 @@ every declared expectation. See
 - `POST /api/memory/reflect` — synthesize episodic → semantic beliefs
 - `GET /api/memory/stats`
 - `GET /api/skills` / `GET /api/skills/:id` — filesystem-backed skill catalog
+- `GET /api/capabilities` / `GET /api/capabilities/:id` — versioned Genesis capability registry
+- `POST /api/capabilities` — propose a candidate capability; approval is reserved for the trusted evaluation path
 - `POST /api/conversations/:id/fork` — fork a conversation
 - `GET/POST /api/knowledge` / `POST /api/feedback`
 - `GET /api/director/formats` — Director presets and export formats
