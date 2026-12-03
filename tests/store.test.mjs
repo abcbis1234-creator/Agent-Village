@@ -221,7 +221,7 @@ test('schema v2 migrates persistent citizens without changing existing data', as
 
   const store = new Store(path);
   await store.load();
-  assert.equal(store.version, 3);
+  assert.equal(store.version, SCHEMA_VERSION);
   assert.deepEqual(store.data.citizens, {});
   assert.equal(store.data.memories[0].id, 'legacy-memory');
   const backup = JSON.parse(await readFile(`${path}.bak`, 'utf8'));
