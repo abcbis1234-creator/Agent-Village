@@ -12,6 +12,7 @@ const statement = {
   evaluatorVersion: 'genesis-evaluator/0.1.0',
   planHash: 'b'.repeat(64),
   reportHash: 'c'.repeat(64),
+  predicate: { suiteId: 'python-held-out-v1', heldOut: { total: 5, passed: 5 }, security: true, regression: true, transfer: true, baselineScore: 0.6, candidateScore: 0.8 },
 };
 function envelope(value = statement) {
   return {
@@ -41,4 +42,10 @@ test('rejects evidence for a different candidate manifest', () => {
 test('rejects expired evidence and missing trusted keys', () => {
   assert.throws(() => verifySignedCapabilityEvidence(envelope(), { publicKey, now: now + 8 * 24 * 60 * 60 * 1000 }), /expired/);
   assert.throws(() => verifySignedCapabilityEvidence(envelope(), { now }), /public key is not configured/);
+});
+
+test('rejects submitted metrics that differ from the signed predicate', () => {
+  assert.throws(() => verifySignedCapabilityEvidence(envelope(), {
+    publicKey, now, expectedEvidence: { suiteId: 'python-held-out-v1', heldOut: { total: 5, passed: 4 } },
+  }), /does not match submitted evaluation/);
 });
