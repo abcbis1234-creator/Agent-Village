@@ -27,6 +27,7 @@
     "verdict:ledger": "node --test tests/ledger.test.mjs tests/fitness.test.mjs tests/living-city-pipeline.test.mjs",
     "verify": "npm run lint && npm test && npm run ideas:check && npm run eval && npm run eval:security && npm run eval:card && npm run eval:audit && npm run memory:audit",
     "score": "node scripts/score.mjs",
-    "score:selftest": "node scripts/score-selftest.mjs"
+    "score:selftest": "node scripts/score-selftest.mjs",
+    "genesis:foundry": "node scripts/genesis-foundry.mjs"
   }
 }
