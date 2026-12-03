@@ -96,6 +96,13 @@ function registryFor(store, options = {}) {
   });
 }
 
+test('competence history reads require an explicit owner scope', async () => {
+  const { store } = await makeStore();
+  const registry = registryFor(store);
+  assert.throws(() => registry.history({ citizenId: 'citizen-ada' }), /owner must be a non-empty identifier/);
+  assert.throws(() => registry.get({ citizenId: 'citizen-ada', capabilityId }), /owner must be a non-empty identifier/);
+});
+
 test('trusted signed evidence promotes only the exact assigned citizen capability version', async () => {
   const { store, path } = await makeStore();
   const registry = registryFor(store);
