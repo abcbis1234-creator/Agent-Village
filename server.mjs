@@ -271,10 +271,15 @@ export function createApp({ store, metrics } = {}) {
   const _memory = new VectorMemory(_store);
   const evidencePublicKey = process.env.CAPABILITY_EVIDENCE_PUBLIC_KEY?.replace(/\\n/g, '\n');
   const _capabilities = new CapabilityRegistry(_store, {
-    evidenceVerifier: (evidence, capability) => verifySignedCapabilityEvidence(evidence.attestation, {
-      publicKey: evidencePublicKey,
-      expectedManifestHash: capability.manifestHash,
-    }),
+    evidenceVerifier: (evidence, capability) => {
+      const { attestation, ...submittedEvidence } = evidence;
+      return verifySignedCapabilityEvidence(attestation, {
+        publicKey: evidencePublicKey,
+        expectedKeyId: process.env.CAPABILITY_EVIDENCE_KEY_ID,
+        expectedManifestHash: capability.manifestHash,
+        expectedEvidence: submittedEvidence,
+      });
+    },
   });
   const _aborts = new Map();
   const _archivist = new Archivist(_store);
