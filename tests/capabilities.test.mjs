@@ -29,13 +29,16 @@ const evidence = {
   baselineScore: 0.6, candidateScore: 0.8,
 };
 
-test('proposes a versioned candidate with a deterministic manifest hash', async () => {
+test('proposes a versioned candidate with a canonical manifest hash', async () => {
   const registry = new CapabilityRegistry(fakeStore());
   const first = await registry.propose(manifest, { createdBy: 'citizen-1' });
-  const second = await registry.propose({ ...manifest, tools: ['python-runner'] }, { createdBy: 'citizen-2' });
   assert.equal(first.id, 'python-basics@1.0.0');
   assert.equal(first.status, 'candidate');
-  assert.equal(first.manifestHash, second.manifestHash);
+  assert.match(first.manifestHash, /^[a-f0-9]{64}$/);
+  await assert.rejects(
+    () => registry.propose({ ...manifest, tools: ['python-runner'] }, { createdBy: 'citizen-2' }),
+    (error) => error.code === 'CAPABILITY_EXISTS',
+  );
   assert.equal(registry.list({ status: 'candidate' }).length, 1);
 });
 test('rejects invalid identifiers, versions, unknown fields, and oversized instructions', async () => {
