@@ -15,7 +15,7 @@ Each citizen record contains:
 
 ## API
 
-All endpoints are scoped to the current application user.
+All endpoints are partitioned by the application's existing `x-village-user` identity value. This follows the repository's current ownership convention; that header is not, by itself, an authentication mechanism. Deployments exposed beyond a trusted local environment must enforce authenticated identity at the gateway and prevent clients from impersonating another owner.
 
 - `GET /api/citizens` — list the current user's citizens
 - `POST /api/citizens` — create a citizen with `{ "id": "citizen-ada", "name": "Ada", "role": "builder" }`; omit `id` to generate one
@@ -27,7 +27,7 @@ Roles must match the existing agent registry. Unknown fields and invalid identif
 
 ## Critical distinction: assigned is not learned
 
-This phase deliberately records a skill as `assigned`, not `learned` or `competent`. Only capabilities already approved by the signed-evidence registry can be assigned. The citizen API does not accept self-reported scores, pass flags or competency claims.
+This phase deliberately records a skill as `assigned`, not `learned` or `competent`. Only capabilities already approved by the signed-evidence registry can be assigned. The citizen API does not accept self-reported scores, pass flags or competency claims. The current owner partition is not a substitute for authenticated multi-user access control.
 
 The system does not yet inject skill instructions into agent prompts or execute them automatically. That requires a separate controlled skill loader with prompt-injection boundaries and broker-side tool allowlists. The next phase must add citizen-specific held-out assessments with trusted signed evidence before a skill can be marked learned.
 
