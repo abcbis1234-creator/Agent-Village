@@ -118,6 +118,20 @@ test('trusted signed evidence promotes only the exact assigned citizen capabilit
   assert.equal(reloaded.listCompetenceAssessments({ owner: 'owner-b' }).length, 0);
 });
 
+test('competence is invalidated when the approved capability version changes', async () => {
+  const { store } = await makeStore();
+  const registry = registryFor(store);
+  await registry.recordAssessment('citizen-ada', capabilityId, signedEnvelope(), { owner: 'owner-a' });
+  assert.equal(registry.get({ owner: 'owner-a', citizenId: 'citizen-ada', capabilityId }).status, 'competent');
+
+  capability.version = '2.0.0';
+  try {
+    assert.equal(registry.get({ owner: 'owner-a', citizenId: 'citizen-ada', capabilityId }).status, 'needs_reassessment');
+  } finally {
+    capability.version = '1.0.0';
+  }
+});
+
 test('rejects evidence bound to a different owner or citizen', async () => {
   const { store } = await makeStore();
   const registry = registryFor(store);
