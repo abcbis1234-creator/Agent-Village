@@ -20,6 +20,7 @@ import { Chronicle } from './lib/chronicle.mjs';
 import { Town } from './lib/town.mjs';
 import { loadSkills, publicSkill } from './lib/skills.mjs';
 import { CapabilityRegistry } from './lib/capabilities.mjs';
+import { verifySignedCapabilityEvidence } from './lib/evaluation/capability-evidence.mjs';
 import { redact, redactError } from './lib/redact.mjs';
 import { planProject, exportProject, buildExports, FORMATS, PLATFORMS, ASPECTS, TONE_NAMES, PACE_NAMES, FPS_VALUES } from './lib/director.mjs';
 import { TEASER_DIR, isTeaserFilename, renderTeaser } from './lib/director-teaser.mjs';
@@ -268,7 +269,18 @@ export function createApp({ store, metrics } = {}) {
   const _store = store ?? new Store(DATA_FILE);
   const _metrics = metrics ?? createMetrics();
   const _memory = new VectorMemory(_store);
-  const _capabilities = new CapabilityRegistry(_store);
+  const evidencePublicKey = process.env.CAPABILITY_EVIDENCE_PUBLIC_KEY?.replace(/\\n/g, '\n');
+  const _capabilities = new CapabilityRegistry(_store, {
+    evidenceVerifier: (evidence, capability) => {
+      const { attestation, ...submittedEvidence } = evidence;
+      return verifySignedCapabilityEvidence(attestation, {
+        publicKey: evidencePublicKey,
+        expectedKeyId: process.env.CAPABILITY_EVIDENCE_KEY_ID,
+        expectedManifestHash: capability.manifestHash,
+        expectedEvidence: submittedEvidence,
+      });
+    },
+  });
   const _aborts = new Map();
   const _archivist = new Archivist(_store);
   const _security = new SecurityReviewer({ store: _store, provider: defaultProvider(), llm: { chatStream, chatStreamWithFallback, providerChain } });
