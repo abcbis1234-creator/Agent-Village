@@ -20,6 +20,7 @@ import { Chronicle } from './lib/chronicle.mjs';
 import { Town } from './lib/town.mjs';
 import { loadSkills, publicSkill } from './lib/skills.mjs';
 import { CapabilityRegistry } from './lib/capabilities.mjs';
+import { CitizenRegistry } from './lib/citizens.mjs';
 import { verifySignedCapabilityEvidence } from './lib/evaluation/capability-evidence.mjs';
 import { redact, redactError } from './lib/redact.mjs';
 import { planProject, exportProject, buildExports, FORMATS, PLATFORMS, ASPECTS, TONE_NAMES, PACE_NAMES, FPS_VALUES } from './lib/director.mjs';
@@ -281,6 +282,7 @@ export function createApp({ store, metrics } = {}) {
       });
     },
   });
+  const _citizens = new CitizenRegistry(_store, _capabilities);
   const _aborts = new Map();
   const _archivist = new Archivist(_store);
   const _security = new SecurityReviewer({ store: _store, provider: defaultProvider(), llm: { chatStream, chatStreamWithFallback, providerChain } });
@@ -288,7 +290,7 @@ export function createApp({ store, metrics } = {}) {
   const _god = new GodMode(_store);
   const _chronicle = new Chronicle(_store);
   const _town = new Town(_store);
-  const ctx = { store: _store, metrics: _metrics, memory: _memory, capabilities: _capabilities, aborts: _aborts, archivist: _archivist, security: _security, wants: _wants, god: _god, chronicle: _chronicle, town: _town, draining: false, writers: new Map() };
+  const ctx = { store: _store, metrics: _metrics, memory: _memory, capabilities: _capabilities, citizens: _citizens, aborts: _aborts, archivist: _archivist, security: _security, wants: _wants, god: _god, chronicle: _chronicle, town: _town, draining: false, writers: new Map() };
 
   const _org = buildOrg({ departments: ORG_CONFIG });
   const _king = new King({ budgetMaxUsd: Number(process.env.VILLAGE_BUDGET_USD ?? 5) });
@@ -735,6 +737,51 @@ async function route(req, res, url, ctx) {
     const capability = ctx.capabilities.get(decodeURIComponent(parts[2]));
     if (!capability) return sendError(res, 404, 'capability not found');
     sendJson(res, 200, capability);
+    return true;
+  }
+
+  /* --- Genesis: persistent citizen identities and approved skill assignments --- */
+  if (parts.length === 2 && parts[1] === 'citizens' && method === 'GET') {
+    sendJson(res, 200, { citizens: ctx.citizens.list({ owner: user }) });
+    return true;
+  }
+  if (parts.length === 2 && parts[1] === 'citizens' && method === 'POST') {
+    const body = await readJson(req);
+    try {
+      const citizen = await ctx.citizens.create(body, { owner: user });
+      sendJson(res, 201, citizen);
+    } catch (error) {
+      sendError(res, error.code === 'CITIZEN_EXISTS' ? 409 : 422, error.message);
+    }
+    return true;
+  }
+  if (parts.length === 3 && parts[1] === 'citizens' && method === 'GET') {
+    const citizen = ctx.citizens.get(decodeURIComponent(parts[2]), { owner: user });
+    if (!citizen) return sendError(res, 404, 'citizen not found');
+    sendJson(res, 200, citizen);
+    return true;
+  }
+  if (parts.length === 4 && parts[1] === 'citizens' && parts[3] === 'skills' && method === 'GET') {
+    const citizen = ctx.citizens.get(decodeURIComponent(parts[2]), { owner: user });
+    if (!citizen) return sendError(res, 404, 'citizen not found');
+    sendJson(res, 200, { skills: Object.values(citizen.skills) });
+    return true;
+  }
+  if (parts.length === 4 && parts[1] === 'citizens' && parts[3] === 'skills' && method === 'POST') {
+    const body = await readJson(req);
+    try {
+      const result = await ctx.citizens.assignApprovedSkill(
+        decodeURIComponent(parts[2]),
+        body.capabilityId,
+        { owner: user, assignedBy: user },
+      );
+      sendJson(res, 201, result);
+    } catch (error) {
+      const status = error.code === 'CITIZEN_NOT_FOUND' ? 404
+        : error.code === 'CAPABILITY_NOT_APPROVED' ? 409
+          : error.code === 'SKILL_ALREADY_ASSIGNED' ? 409 : 422;
+      sendError(res, status, error.message);
+    }
     return true;
   }
 
