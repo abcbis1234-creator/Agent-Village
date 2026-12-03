@@ -1,0 +1,53 @@
+name: Continuous Improvement Cycle
+
+on:
+  schedule:
+    # Daily health/evaluation run. GitHub may delay scheduled workflows.
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: continuous-improvement-cycle
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: Verify the current mainline
+    if: github.event_name != 'schedule' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run the complete repository verification suite
+        run: npm run verify
+
+      - name: Publish evaluation summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          REVISION: ${{ github.sha }}
+          TRIGGER: ${{ github.event_name }}
+        run: |
+          {
+            echo "## Agent Metropolis — Continuous Improvement Cycle"
+            echo
+            echo "- **Result:** ${JOB_STATUS}"
+            echo "- **Revision:** `${REVISION}`"
+            echo "- **Trigger:** ${TRIGGER}"
+            echo "- **Scope:** lint, tests, idea-catalog validation, golden evaluation, security evaluation, evaluator self-test, and memory audit."
+            echo
+            echo "This run evaluates the existing code. It does not create patches, merge pull requests, mutate the production genome, or deploy."
+          } >> "${GITHUB_STEP_SUMMARY}"
