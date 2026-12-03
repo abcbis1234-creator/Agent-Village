@@ -46,6 +46,7 @@ for the ecosystem survey and roadmap.
 - **Provider circuit breakers** (`lib/llm.mjs`) — per-provider rolling failure window, half-open probes, and a failover chain for planning. `GET /api/providers/health` now reports breaker state.
 - **Context-scoped security** (`lib/security.mjs`) — injection rules run only in contexts where they apply (`user_input`, `tool_result`, `document`); tool outputs are quarantined before reaching the model; shell metacharacters are checked only on declared dangerous args; every decision is persisted to the signed audit log.
 - **Memory-write guard** (`lib/archivist.mjs`) — secrets and invisible-unicode payloads never enter durable memory; corrections supersede instead of overwriting.
+- **Dependency-aware belief revision** (`lib/archivist.mjs`) — every memory carries `derivedFrom` edges and `contentUpdatedAt`. A query-time, LLM-free walk flags a belief `stale` when any ancestor is superseded, revised after derivation, missing, or cyclic; corrections are the replacement, not a stale descendant. `retrieve`/`list`/`get`/`export` expose `staleReasons`, `stats().staleBeliefs`, the Planner prompt marks stale recalls, and `GET /api/memory/retrieve` returns `stale`. `npm run memory:audit` runs a deterministic 9/9 scenario matrix (wired into `npm run verify`). Research basis and limits: [docs/research/BELIEF_REVISION.md](docs/research/BELIEF_REVISION.md).
 
 `npm test` covers the new JSON, resilience, security, and Archivist behavior.
 

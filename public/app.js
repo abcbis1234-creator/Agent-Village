@@ -263,8 +263,11 @@ async function sendMessage(message) {
       else if (event === 'heartbeat') { /* liveness only */ }
       else if (event === 'memory_packet') {
         if (data.packet.length) {
-          els.transcript.append(chip({ icon: '📚', label: `recalled ${data.packet.length} memories`, detail: data.packet.map((p) => p.text).join(' · ') }));
-          addTimeline('', `Recalled ${data.packet.length} memories`, data.packet.map((p) => p.text).join(' · ').slice(0, 140));
+          const staleCount = data.packet.filter((p) => p.stale).length;
+          const label = `recalled ${data.packet.length} memories${staleCount ? ` (${staleCount} stale)` : ''}`;
+          const detail = data.packet.map((p) => `${p.stale ? '⚠ ' : ''}${p.text}`).join(' · ');
+          els.transcript.append(chip({ icon: '📚', label, detail }));
+          addTimeline(staleCount ? 'warn' : '', `Recalled ${data.packet.length} memories${staleCount ? `, ${staleCount} stale premise` : ''}`, data.packet.map((p) => `${p.stale ? '⚠ ' : ''}${p.text}`).join(' · ').slice(0, 140));
         }
         scrollBottom();
       }

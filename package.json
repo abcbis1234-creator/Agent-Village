@@ -17,6 +17,7 @@
     "eval:security": "node eval/adversarial.mjs",
     "eval:audit": "node scripts/score-selftest.mjs",
     "eval:card": "node scripts/eval-card.mjs",
+    "memory:audit": "node scripts/memory-audit.mjs",
     "lc:citizen": "node scripts/living-city/citizen.mjs",
     "lc:score": "node scripts/living-city/score.mjs",
     "lc:finalize": "node scripts/living-city/finalize.mjs",
@@ -24,7 +25,7 @@
     "lc:verify": "node scripts/living-city/verify-ledger.mjs",
     "verdict:citizen": "node --test tests/citizen.test.mjs",
     "verdict:ledger": "node --test tests/ledger.test.mjs tests/fitness.test.mjs tests/living-city-pipeline.test.mjs",
-    "verify": "npm run lint && npm test && npm run ideas:check && npm run eval && npm run eval:security && npm run eval:card && npm run eval:audit",
+    "verify": "npm run lint && npm test && npm run ideas:check && npm run eval && npm run eval:security && npm run eval:card && npm run eval:audit && npm run memory:audit",
     "score": "node scripts/score.mjs",
     "score:selftest": "node scripts/score-selftest.mjs"
   }
