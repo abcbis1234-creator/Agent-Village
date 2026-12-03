@@ -278,7 +278,7 @@ export function createApp({ store, metrics } = {}) {
 
   const _org = buildOrg({ departments: ORG_CONFIG });
   const _king = new King({ budgetMaxUsd: Number(process.env.VILLAGE_BUDGET_USD ?? 5) });
-  const _pipeline = makePipelineAdapter({ provider: defaultProvider(), store: _store, user: 'dept' });
+  const _pipeline = makePipelineAdapter({ provider: defaultProvider(), store: _store, user: process.env.PIPELINE_SYSTEM_USER ?? 'system' });
   const _metropolis = new Metropolis({ org: _org, king: _king, runPipeline: _pipeline });
   ctx.king = _king;
   ctx.metropolis = _metropolis;
