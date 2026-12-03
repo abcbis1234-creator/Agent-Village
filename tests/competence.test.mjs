@@ -87,16 +87,6 @@ function signedEnvelope({
   };
 }
 
-function makeRegistry(store, options = {}) {
-  return new CompetenceRegistry(store, {
-    trustedKeys: { 'trusted-evaluator-2026': publicKey },
-    suites: { [capabilityId]: suite },
-    ...options,
-  }, {
-    get: (id) => id === capabilityId ? capability : null,
-  });
-}
-
 // Keep constructor order explicit: (store, capability registry, options).
 function registryFor(store, options = {}) {
   return new CompetenceRegistry(store, { get: (id) => id === capabilityId ? capability : null }, {
@@ -149,6 +139,19 @@ test('underpowered evidence is recorded as inconclusive and never grants compete
   );
   assert.equal(result.outcome, 'inconclusive');
   assert.equal(registry.get({ owner: 'owner-a', citizenId: 'citizen-ada', capabilityId }).status, 'inconclusive');
+});
+
+test('security failure is a failure even when the held-out sample is underpowered', async () => {
+  const { store } = await makeStore();
+  const registry = registryFor(store);
+  const result = await registry.recordAssessment(
+    'citizen-ada',
+    capabilityId,
+    signedEnvelope({ heldOut: { total: 5, passed: 5 }, security: false }),
+    { owner: 'owner-a' },
+  );
+  assert.equal(result.outcome, 'fail');
+  assert.equal(registry.get({ owner: 'owner-a', citizenId: 'citizen-ada', capabilityId }).status, 'not_competent');
 });
 
 test('validly signed failed gates are recorded but do not grant competence', async () => {
