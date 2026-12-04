@@ -223,6 +223,7 @@ every declared expectation. See
 - `GET /api/conversations` / `POST /api/conversations`
 - `GET /api/conversations/:id`
 - `POST /api/conversations/:id/chat` — SSE stream
+- `GET /api/runs?limit=25` — bounded, owner-scoped recent run summaries
 - `POST /api/runs/:id/cancel`
 - `POST /api/runs/:id/suspend` — pause at the next phase boundary
 - `POST /api/runs/:id/resume` — continue a suspended run from its checkpoint
