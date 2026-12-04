@@ -159,7 +159,7 @@ function setRunning(running) {
   state.running = running;
   $('start-run').disabled = running;
   $('cancel-run').disabled = !running || !state.runId;
-  $('run-state').textContent = running ? 'Mission running…' : 'Ready for a mission';
+  if (running) $('run-state').textContent = 'Mission running…';
 }
 async function launchMission(message) {
   state.runId = null; state.answer = '';
