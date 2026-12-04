@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="description" content="AI Agent Metropolis control centre" />
+  <title>AI Agent Metropolis · Control Centre</title>
+  <link rel="stylesheet" href="/metropolis.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/metropolis.html" aria-label="AI Agent Metropolis home">
+        <span class="brand-mark">M</span>
+        <span><strong>AI Agent Metropolis</strong><small>CONTROL CENTRE</small></span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a class="active" href="/metropolis.html">Metropolis</a>
+        <a href="/">Agent chat</a>
+        <a href="/director.html">Director studio</a>
+      </nav>
+      <div class="connection"><span id="health-dot" class="dot"></span><span id="connection-label">Connecting…</span></div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">THE LIVING CITY · GENESIS</p>
+          <h1>One city. Many minds.<br /><span>Evidence before evolution.</span></h1>
+          <p class="hero-copy">Operate the existing agent runtime, manage persistent citizens, and inspect what the system has actually completed.</p>
+        </div>
+        <div class="hero-actions">
+          <button id="refresh" class="button secondary" type="button">↻ Refresh data</button>
+          <a class="button primary" href="/">Open agent workspace ↗</a>
+        </div>
+      </section>
+
+      <section class="metrics" aria-label="Metropolis metrics">
+        <article class="metric"><span>Registered citizens</span><strong id="metric-citizens">—</strong><small>Persistent identities</small></article>
+        <article class="metric"><span>Active citizens</span><strong id="metric-active">—</strong><small>Registry status</small></article>
+        <article class="metric"><span>Capabilities</span><strong id="metric-capabilities">—</strong><small id="metric-approved">Approved: —</small></article>
+        <article class="metric"><span>Recent runs</span><strong id="metric-runs">—</strong><small id="metric-running">Running: —</small></article>
+      </section>
+
+      <div class="content-grid">
+        <section class="panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">CITIZEN REGISTRY</p><h2>Citizens</h2></div>
+            <span id="citizen-count" class="count">0</span>
+          </div>
+          <form id="citizen-form" class="inline-form">
+            <label class="sr-only" for="citizen-name">Citizen name</label>
+            <input id="citizen-name" name="name" maxlength="80" placeholder="Name your new citizen…" required />
+            <label class="sr-only" for="citizen-role">Citizen role</label>
+            <select id="citizen-role" name="role" required></select>
+            <button class="button primary" type="submit">Create citizen</button>
+          </form>
+          <div id="citizens" class="card-list"><p class="empty">Loading citizens…</p></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">GENESIS REGISTRY</p><h2>Capabilities</h2></div>
+            <span id="capability-count" class="count">0</span>
+          </div>
+          <div class="notice">A capability marked <strong>assigned</strong> is not automatically learned. Competence requires a verified assessment.</div>
+          <div id="capabilities" class="card-list"><p class="empty">Loading capabilities…</p></div>
+        </section>
+      </div>
+
+      <section class="panel runs-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">EXECUTION HISTORY</p><h2>Recent agent runs</h2></div>
+          <span class="subtle">Latest 25 runs</span>
+        </div>
+        <div id="runs" class="run-list"><p class="empty">Loading runs…</p></div>
+      </section>
+
+      <section class="panel mission-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">MISSION CONTROL</p><h2>Run the agents</h2></div>
+          <span class="live-label"><span class="dot live"></span> Live stream</span>
+        </div>
+        <form id="mission-form" class="mission-form">
+          <label for="mission">What should the city work on?</label>
+          <textarea id="mission" name="message" rows="3" maxlength="2000" placeholder="Example: Explain recursion in Python and create three progressively harder practice problems." required></textarea>
+          <div class="mission-actions">
+            <p class="subtle">Runs the existing Planner → Builder → Verifier → Reviewer pipeline.</p>
+            <div class="button-row">
+              <button id="cancel-run" class="button danger" type="button" disabled>Stop run</button>
+              <button id="start-run" class="button primary" type="submit">▶ Launch mission</button>
+            </div>
+          </div>
+        </form>
+        <div class="run-output">
+          <div class="output-heading"><strong id="run-state">Ready for a mission</strong><span id="run-id" class="subtle"></span></div>
+          <ol id="run-events" class="event-list" aria-live="polite"><li class="empty">Agent events will appear here when a mission starts.</li></ol>
+          <pre id="run-answer" class="answer" hidden></pre>
+        </div>
+      </section>
+
+      <footer>
+        <span>AI Agent Metropolis · Built on the existing Node.js runtime</span>
+        <span>Local control centre · No autonomous code merges</span>
+      </footer>
+    </main>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="/metropolis.js" type="module"></script>
+</body>
+</html>
