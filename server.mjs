@@ -1239,7 +1239,7 @@ if (isMain) {
   // leaving clients to wait on a stream that will never resume.
   const interrupted = await recoverInterruptedRuns(store, { staleAfterMs: 0 });
   if (interrupted.length) console.log(`[server] marked ${interrupted.length} orphaned run(s) interrupted`);
-  server.listen(PORT, HOST, () => console.log(`Agent Village v3 listening on http://${HOST}:${PORT}`));
+  server.listen(PORT, HOST, () => console.log(`AI Agent Metropolis v3 listening on http://${HOST}:${PORT}`));
 
   // Graceful shutdown (#4): stop accepting new runs, abort in-flight runs,
   // flush the store, then close. A hard timeout guarantees exit if drain hangs
