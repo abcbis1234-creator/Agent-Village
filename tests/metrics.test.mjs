@@ -21,5 +21,5 @@ test('metrics reject malformed spans without crashing request handlers', () => {
   const metrics = createMetrics();
   assert.equal(metrics.observeSpan(null), false);
   assert.equal(metrics.observeSpan({ kind: 'unknown', status: 'ok', durationMs: 1 }), false);
-  assert.equal(metrics.snapshot().spans.total, 1);
+  assert.equal(metrics.snapshot().spans.total, 0);
 });
