@@ -504,6 +504,26 @@ async function route(req, res, url, ctx) {
     await handleChat(req, res, parts[2], ctx, user); return true;
   }
 
+  // Bounded, owner-scoped run summaries for the Metropolis control centre.
+  if (parts.length === 2 && parts[1] === 'runs' && method === 'GET') {
+    const requested = Number(url.searchParams.get('limit') ?? 50);
+    const limit = Number.isInteger(requested) ? Math.min(100, Math.max(1, requested)) : 50;
+    const runs = ctx.store.listRuns({ user }).slice(0, limit).map((run) => ({
+      id: run.id,
+      conversationId: run.conversationId,
+      provider: run.provider,
+      mission: run.mission,
+      status: run.status,
+      phase: run.phase,
+      progress: run.progress,
+      createdAt: run.createdAt,
+      finishedAt: run.finishedAt ?? null,
+      lastHeartbeatAt: run.lastHeartbeatAt ?? null,
+    }));
+    sendJson(res, 200, { runs });
+    return true;
+  }
+
   if (parts.length === 4 && parts[1] === 'runs' && parts[3] === 'cancel' && method === 'POST') {
     const owned = ownedRun(ctx, parts[2], user);
     if (owned.error) return sendError(res, ...owned.error);
@@ -1219,7 +1239,7 @@ if (isMain) {
   // leaving clients to wait on a stream that will never resume.
   const interrupted = await recoverInterruptedRuns(store, { staleAfterMs: 0 });
   if (interrupted.length) console.log(`[server] marked ${interrupted.length} orphaned run(s) interrupted`);
-  server.listen(PORT, HOST, () => console.log(`Agent Village v3 listening on http://${HOST}:${PORT}`));
+  server.listen(PORT, HOST, () => console.log(`AI Agent Metropolis v3 listening on http://${HOST}:${PORT}`));
 
   // Graceful shutdown (#4): stop accepting new runs, abort in-flight runs,
   // flush the store, then close. A hard timeout guarantees exit if drain hangs

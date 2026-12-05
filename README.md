@@ -1,6 +1,6 @@
-# Agent Village
+# AI Agent Metropolis
 
-An 8-role multi-agent orchestrator. Zero npm dependencies. Runs on Node 20+.
+A Node.js multi-agent runtime evolving toward a persistent, evidence-governed AI city. The repository includes an 8-role orchestration pipeline, persistent citizen identities, versioned capability records, evaluation tooling, and a browser workspace. Node 20+; zero runtime npm dependencies.
 
 ## Quick start
 
@@ -8,6 +8,12 @@ An 8-role multi-agent orchestrator. Zero npm dependencies. Runs on Node 20+.
     cd Agent-Village
     npm start        # http://127.0.0.1:3000
     node bin/cli.mjs # CLI REPL
+
+Open the [Metropolis control centre](http://127.0.0.1:3000/metropolis.html) to manage citizens, inspect capabilities and recent runs, and launch missions. The original [agent chat workspace](http://127.0.0.1:3000/) remains available.
+
+## Metropolis control centre
+
+The browser control centre is served at `/metropolis.html`. It uses the existing runtime APIs to create persistent citizens, inspect capabilities, view owner-scoped run summaries, and launch/cancel agent missions. See [the control-centre guide](docs/METROPOLIS_CONTROL_CENTRE.md) for setup and deployment boundaries.
 
 ## The 8 roles
 
@@ -81,7 +87,7 @@ See [`COMPETITIVE_RESEARCH.md`](COMPETITIVE_RESEARCH.md) for sources, findings, 
 
 ## Improvement catalog
 
-The repository maintains a 1,200-item, research-backed improvement backlog in [`ideas/`](ideas/README.md), with a prioritized top-50 roadmap and promotion guardrails.
+The repository maintains a 1,040-item, research-backed improvement backlog in [`docs/ideas/`](ideas/README.md), with a prioritized top-50 roadmap and promotion guardrails.
 
 ## Living City scoreboard (Phase 0)
 
@@ -217,6 +223,7 @@ every declared expectation. See
 - `GET /api/conversations` / `POST /api/conversations`
 - `GET /api/conversations/:id`
 - `POST /api/conversations/:id/chat` — SSE stream
+- `GET /api/runs?limit=25` — bounded, owner-scoped recent run summaries
 - `POST /api/runs/:id/cancel`
 - `POST /api/runs/:id/suspend` — pause at the next phase boundary
 - `POST /api/runs/:id/resume` — continue a suspended run from its checkpoint

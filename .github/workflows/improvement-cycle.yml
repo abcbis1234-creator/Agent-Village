@@ -45,7 +45,7 @@ jobs:
             echo "## Agent Metropolis — Continuous Improvement Cycle"
             echo
             echo "- **Result:** ${JOB_STATUS}"
-            echo "- **Revision:** `${REVISION}`"
+            echo "- **Revision:** ${REVISION}"
             echo "- **Trigger:** ${TRIGGER}"
             echo "- **Scope:** lint, tests, idea-catalog validation, golden evaluation, security evaluation, evaluator self-test, and memory audit."
             echo
