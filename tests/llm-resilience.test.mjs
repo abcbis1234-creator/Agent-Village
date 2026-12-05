@@ -100,3 +100,27 @@ test('scout propagates AbortError instead of returning a fallback report', async
     (err) => err.name === 'AbortError',
   );
 });
+
+test('fallback emits one bounded span record per provider attempt', async () => {
+  resetBreakers();
+  const spans = [];
+  let output = '';
+  for await (const chunk of chatStreamWithFallback({
+    providers: ['does-not-exist', 'mock'],
+    system: 'hello',
+    messages: [{ role: 'user', content: 'hi' }],
+    onSpan: (span) => spans.push(span),
+  })) output += chunk.delta ?? '';
+
+  assert.ok(output.length > 0);
+  assert.equal(spans.length, 2);
+  assert.equal(spans[0].provider, 'does-not-exist');
+  assert.equal(spans[0].status, 'error');
+  assert.equal(spans[1].provider, 'mock');
+  assert.equal(spans[1].status, 'ok');
+  for (const span of spans) {
+    assert.ok(span.durationMs >= 0);
+    assert.ok(Number.isInteger(span.attempt));
+    assert.equal('prompt' in span, false);
+  }
+});

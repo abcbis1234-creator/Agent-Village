@@ -961,6 +961,11 @@ async function streamRun(req, res, { ctx, user, conversationId, runId, message, 
       if (evt.type === 'suspended') suspended = true;
       if (evt.type === 'security_decision' && (evt.decision.verdict === 'deny')) ctx.metrics.inc('securityDenials');
       if (evt.type === 'critique' && evt.verdict.overall === 'reject') ctx.metrics.inc('criticRejects');
+      if (evt.type === 'agent_span') ctx.metrics.observeSpan?.(evt.span);
+      if (evt.type === 'reasoning_loop_detected') {
+        ctx.metrics.inc('reasoningLoops');
+        if (evt.mode === 'blocked') ctx.metrics.inc('toolLoopBlocks');
+      }
       if (evt.type === 'message_end') await ctx.store.appendMessage(conversationId, { role: 'agent', agentId: evt.agentId, content: evt.content });
     }
     await ctx.store.finishRun(runId, { status: suspended ? 'suspended' : 'ok' });

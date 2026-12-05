@@ -4,13 +4,18 @@
   "private": true,
   "type": "module",
   "description": "Multi-agent orchestration playground with 8 roles, streaming SSE, and zero dependencies.",
-  "engines": { "node": ">=20" },
-  "bin": { "agent-village": "bin/cli.mjs", "agent-village-mcp": "bin/mcp-server.mjs" },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "agent-village": "bin/cli.mjs",
+    "agent-village-mcp": "bin/mcp-server.mjs"
+  },
   "scripts": {
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
     "mcp": "node bin/mcp-server.mjs",
-    "lint": "node --check server.mjs && node --check lib/*.mjs && node --check lib/dept/*.mjs && node --check lib/video/*.mjs && node --check lib/protocol/*.mjs && node --check lib/living-city/*.mjs && node --check lib/evaluation/*.mjs && node --check lib/routing/*.mjs && node --check lib/training/*.mjs && node --check public/*.js && node --check bin/cli.mjs && node --check bin/mcp-server.mjs && node --check tests/*.mjs && node --check scripts/*.mjs && node --check scripts/living-city/*.mjs",
+    "lint": "node --check server.mjs && node --check lib/*.mjs && node --check lib/telemetry/*.mjs && node --check lib/dept/*.mjs && node --check lib/video/*.mjs && node --check lib/protocol/*.mjs && node --check lib/living-city/*.mjs && node --check lib/evaluation/*.mjs && node --check lib/routing/*.mjs && node --check lib/training/*.mjs && node --check public/*.js && node --check bin/cli.mjs && node --check bin/mcp-server.mjs && node --check tests/*.mjs && node --check scripts/*.mjs && node --check scripts/living-city/*.mjs",
     "test": "node --test tests/*.test.mjs",
     "ideas:check": "node scripts/ideas.mjs",
     "eval": "node eval/run.mjs",
