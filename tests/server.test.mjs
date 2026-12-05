@@ -136,6 +136,7 @@ test('chat streams full pipeline', async () => {
     assert.equal(res.status, 200);
     const text = await res.text();
     assert.match(text, /event: phase/);
+    assert.match(text, /event: agent_span/);
     assert.match(text, /event: tool_result/);
     assert.match(text, /event: critique/);
     assert.match(text, /event: done/);
